@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Onubik Benchmark</title>
+<style>
+:root{
+  color-scheme:light;
+  --plane:#f9f9f7; --surface:#fcfcfb;
+  --ink:#0b0b0b; --ink-2:#52514e; --muted:#898781;
+  --line:#e1e0d9; --axis:#c3c2b7; --ring:rgba(11,11,11,0.10);
+  --series:#2a78d6; --series-soft:#9ec5f4;
+  --good:#0ca30c; --warning:#fab219; --critical:#d03b3b; --muted-fill:#c3c2b7;
+}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme=light])){
+  color-scheme:dark;
+  --plane:#0d0d0d; --surface:#1a1a19;
+  --ink:#f0efec; --ink-2:#c3c2b7; --muted:#898781;
+  --line:#2c2c2a; --axis:#383835; --ring:rgba(255,255,255,0.10);
+  --series:#3987e5; --series-soft:#1c5cab; --muted-fill:#52514e;
+}}
+:root[data-theme=dark]{
+  color-scheme:dark;
+  --plane:#0d0d0d; --surface:#1a1a19;
+  --ink:#f0efec; --ink-2:#c3c2b7; --muted:#898781;
+  --line:#2c2c2a; --axis:#383835; --ring:rgba(255,255,255,0.10);
+  --series:#3987e5; --series-soft:#1c5cab; --muted-fill:#52514e;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--plane);color:var(--ink);
+  font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:40px 16px 80px}
+h1{font-size:28px;margin:0 0 6px;letter-spacing:-0.01em}
+h2{font-size:17px;margin:0 0 4px;letter-spacing:-0.005em}
+.sub{color:var(--ink-2);margin:0 0 32px}
+section{background:var(--surface);border:1px solid var(--ring);border-radius:12px;
+  padding:20px;margin:0 0 20px}
+.hint{color:var(--muted);font-size:13px;margin:0 0 18px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:0 0 20px}
+.tile{background:var(--surface);border:1px solid var(--ring);border-radius:12px;padding:14px 16px}
+.tile-value{font-size:26px;font-weight:600;letter-spacing:-0.02em;line-height:1.1}
+.unit{font-size:14px;font-weight:500;color:var(--ink-2);margin-left:3px}
+.tile-label{font-size:13px;color:var(--ink-2);margin-top:4px}
+.tile-note{font-size:12px;color:var(--muted);margin-top:2px}
+.row{display:grid;grid-template-columns:minmax(120px,190px) 1fr 76px;
+  align-items:center;gap:12px;padding:5px 0}
+.row-label{font-size:13px;display:flex;flex-direction:column}
+.note{color:var(--muted);font-size:11px}
+.track{height:14px;background:var(--line);border-radius:4px;overflow:hidden}
+.fill{height:100%;background:var(--series);border-radius:0 4px 4px 0;transition:opacity .12s}
+.fill:hover{opacity:.75}
+.row-value{font-size:13px;color:var(--ink-2);text-align:right;
+  font-variant-numeric:tabular-nums}
+.stack{display:flex;height:18px;gap:2px}
+.seg{display:flex;align-items:center;justify-content:center;min-width:16px;
+  border-radius:3px;transition:opacity .12s}
+.seg:hover{opacity:.78}
+.seg i{font-style:normal;font-size:11px;font-weight:600;color:#fff}
+.seg-near i,.seg-unjudged i{color:#0b0b0b}
+.legend{display:flex;flex-wrap:wrap;gap:14px;margin:14px 0 0;
+  font-size:12px;color:var(--ink-2)}
+.key{display:flex;align-items:center;gap:6px}
+.key i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.hist{display:flex;align-items:flex-end;gap:6px;height:190px;margin-top:8px}
+.col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%}
+.col-track{flex:1;display:flex;align-items:flex-end}
+.col-fill{width:100%;background:var(--series);border-radius:4px 4px 0 0;transition:opacity .12s}
+.col-fill:hover{opacity:.75}
+.col-value{font-size:11px;color:var(--ink-2);text-align:center;height:16px;
+  font-variant-numeric:tabular-nums}
+.col-label{font-size:10px;color:var(--muted);text-align:center;
+  border-top:1px solid var(--axis);padding-top:4px;margin-top:2px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-weight:600;color:var(--ink-2);font-size:11px;
+  text-transform:uppercase;letter-spacing:.04em;
+  padding:6px 8px;border-bottom:1px solid var(--axis)}
+td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+td.mono{color:var(--muted);font-size:12px}
+.pill{display:inline-block;font-size:11px;font-weight:600;
+  padding:1px 7px;border-radius:999px;color:#fff}
+.pill-fail{background:var(--critical)}
+.pill-near{background:var(--warning);color:#0b0b0b}
+.pill-pass{background:var(--good)}
+.pill-unjudged{background:var(--muted-fill);color:#0b0b0b}
+details{margin-top:4px}
+summary{cursor:pointer;font-size:13px;color:var(--series);padding:4px 0}
+.scroll{overflow-x:auto}
+@media (max-width:640px){
+  .row{grid-template-columns:minmax(96px,130px) 1fr 62px;gap:8px}
+  .hist{height:150px}
+}
+</style></head>
+<body><div class="wrap">
+<h1>Onubik Search — 100-query benchmark</h1>
+<p class="sub">2026-11-29 21:15:09 · Bangla Wikipedia · MacBook Air M2, 8 GB RAM ·
+every query issued 6× over HTTP, median reported</p>
+
+<div class="tiles"><div class="tile">
+<div class="tile-value">100<span class="unit"></span></div>
+<div class="tile-label">queries run</div>
+<div class="tile-note">6 repeats each</div>
+</div><div class="tile">
+<div class="tile-value">84.8<span class="unit">%</span></div>
+<div class="tile-label">correct top-1</div>
+<div class="tile-note">of 79 with expected answers</div>
+</div><div class="tile">
+<div class="tile-value">8.57<span class="unit">ms</span></div>
+<div class="tile-label">p50 end-to-end</div>
+<div class="tile-note">HTTP client to client</div>
+</div><div class="tile">
+<div class="tile-value">13.14<span class="unit">ms</span></div>
+<div class="tile-label">p95 end-to-end</div>
+<div class="tile-note">p99 14.88 ms</div>
+</div><div class="tile">
+<div class="tile-value">7.0<span class="unit">ms</span></div>
+<div class="tile-label">p50 in the engine</div>
+<div class="tile-note">excludes HTTP overhead</div>
+</div></div>
+
+<section>
+<h2>Accuracy by query type</h2>
+<p class="hint">Graded against an expected top-1 article where one exists.
+“unjudged” queries have no single defensible right answer — they are timed, not scored.</p>
+<div class="row">
+<div class="row-label">easy-bn<span class="note">single Bangla entity</span></div>
+<div class="stack"><span class="seg seg-pass" style="flex:20;background:var(--good)" title="easy-bn — pass: 20 of 20"><i>20</i></span></div>
+<div class="row-value">20</div>
+</div><div class="row">
+<div class="row-label">complex-bn<span class="note">phrases, operators, multi-word</span></div>
+<div class="stack"><span class="seg seg-pass" style="flex:14;background:var(--good)" title="complex-bn — pass: 14 of 20"><i>14</i></span><span class="seg seg-unjudged" style="flex:6;background:var(--muted-fill)" title="complex-bn — unjudged: 6 of 20"><i>6</i></span></div>
+<div class="row-value">20</div>
+</div><div class="row">
+<div class="row-label">banglish<span class="note">Latin-typed Bangla</span></div>
+<div class="stack"><span class="seg seg-pass" style="flex:15;background:var(--good)" title="banglish — pass: 15 of 20"><i>15</i></span><span class="seg seg-fail" style="flex:5;background:var(--critical)" title="banglish — fail: 5 of 20"><i>5</i></span></div>
+<div class="row-value">20</div>
+</div><div class="row">
+<div class="row-label">misspelled-bn<span class="note">Bangla typos</span></div>
+<div class="stack"><span class="seg seg-pass" style="flex:9;background:var(--good)" title="misspelled-bn — pass: 9 of 15"><i>9</i></span><span class="seg seg-near" style="flex:2;background:var(--warning)" title="misspelled-bn — near: 2 of 15"><i>2</i></span><span class="seg seg-fail" style="flex:4;background:var(--critical)" title="misspelled-bn — fail: 4 of 15"><i>4</i></span></div>
+<div class="row-value">15</div>
+</div><div class="row">
+<div class="row-label">english<span class="note">English queries</span></div>
+<div class="stack"><span class="seg seg-unjudged" style="flex:10;background:var(--muted-fill)" title="english — unjudged: 10 of 10"><i>10</i></span></div>
+<div class="row-value">10</div>
+</div><div class="row">
+<div class="row-label">mixed<span class="note">digits and mixed script</span></div>
+<div class="stack"><span class="seg seg-unjudged" style="flex:5;background:var(--muted-fill)" title="mixed — unjudged: 5 of 5"><i>5</i></span></div>
+<div class="row-value">5</div>
+</div><div class="row">
+<div class="row-label">nonsense<span class="note">should return nothing</span></div>
+<div class="stack"><span class="seg seg-pass" style="flex:9;background:var(--good)" title="nonsense — pass: 9 of 10"><i>9</i></span><span class="seg seg-fail" style="flex:1;background:var(--critical)" title="nonsense — fail: 1 of 10"><i>1</i></span></div>
+<div class="row-value">10</div>
+</div>
+<div class="legend"><span class="key"><i style="background:var(--good)"></i>pass — correct top-1</span><span class="key"><i style="background:var(--warning)"></i>near — correct in top-5</span><span class="key"><i style="background:var(--critical)"></i>fail — wrong or empty</span><span class="key"><i style="background:var(--muted-fill)"></i>unjudged — no ground truth</span></div>
+</section>
+
+<section>
+<h2>Latency by query type</h2>
+<p class="hint">Median of each query's own median; the note on each row is that category's p95.
+Nonsense is fastest because the posting lists are empty.</p>
+<div class="row">
+<div class="row-label">easy-bn<span class="note">p95 11.4 ms</span></div>
+<div class="track"><div class="fill" style="width:53.28%" title="easy-bn: 7.71 ms"></div></div>
+<div class="row-value">7.71 ms</div>
+</div><div class="row">
+<div class="row-label">complex-bn<span class="note">p95 14.47 ms</span></div>
+<div class="track"><div class="fill" style="width:71.32%" title="complex-bn: 10.32 ms"></div></div>
+<div class="row-value">10.32 ms</div>
+</div><div class="row">
+<div class="row-label">banglish<span class="note">p95 13.5 ms</span></div>
+<div class="track"><div class="fill" style="width:62.82%" title="banglish: 9.09 ms"></div></div>
+<div class="row-value">9.09 ms</div>
+</div><div class="row">
+<div class="row-label">misspelled-bn<span class="note">p95 12.17 ms</span></div>
+<div class="track"><div class="fill" style="width:61.58%" title="misspelled-bn: 8.91 ms"></div></div>
+<div class="row-value">8.91 ms</div>
+</div><div class="row">
+<div class="row-label">english<span class="note">p95 11.95 ms</span></div>
+<div class="track"><div class="fill" style="width:50.38%" title="english: 7.29 ms"></div></div>
+<div class="row-value">7.29 ms</div>
+</div><div class="row">
+<div class="row-label">mixed<span class="note">p95 12.55 ms</span></div>
+<div class="track"><div class="fill" style="width:69.52%" title="mixed: 10.06 ms"></div></div>
+<div class="row-value">10.06 ms</div>
+</div><div class="row">
+<div class="row-label">nonsense<span class="note">p95 7.72 ms</span></div>
+<div class="track"><div class="fill" style="width:17.90%" title="nonsense: 2.59 ms"></div></div>
+<div class="row-value">2.59 ms</div>
+</div>
+</section>
+
+<section>
+<h2>Where the time goes</h2>
+<p class="hint">Mean per query across all 100, measured inside the engine.
+Snippet generation — decompressing the chunk and scoring sentence windows — costs more than retrieval and ranking combined.</p>
+<div class="row">
+<div class="row-label">parse<span class="note"></span></div>
+<div class="track"><div class="fill" style="width:0.40%" title="parse: 0.004 ms"></div></div>
+<div class="row-value">0.004 ms</div>
+</div><div class="row">
+<div class="row-label">correct<span class="note"></span></div>
+<div class="track"><div class="fill" style="width:17.08%" title="correct: 0.709 ms"></div></div>
+<div class="row-value">0.709 ms</div>
+</div><div class="row">
+<div class="row-label">retrieve<span class="note"></span></div>
+<div class="track"><div class="fill" style="width:30.84%" title="retrieve: 1.28 ms"></div></div>
+<div class="row-value">1.28 ms</div>
+</div><div class="row">
+<div class="row-label">collapse<span class="note"></span></div>
+<div class="track"><div class="fill" style="width:0.40%" title="collapse: 0.011 ms"></div></div>
+<div class="row-value">0.011 ms</div>
+</div><div class="row">
+<div class="row-label">rerank<span class="note"></span></div>
+<div class="track"><div class="fill" style="width:26.75%" title="rerank: 1.11 ms"></div></div>
+<div class="row-value">1.11 ms</div>
+</div><div class="row">
+<div class="row-label">snippet<span class="note"></span></div>
+<div class="track"><div class="fill" style="width:100.00%" title="snippet: 4.15 ms"></div></div>
+<div class="row-value">4.15 ms</div>
+</div>
+</section>
+
+<section>
+<h2>Latency distribution</h2>
+<p class="hint">Count of queries by end-to-end median, in milliseconds.</p>
+<div class="hist"><div class="col"><div class="col-track"><div class="col-fill" style="height:11.1%" title="0–2 ms: 3 queries"></div></div><div class="col-value">3</div><div class="col-label">0–2</div></div><div class="col"><div class="col-track"><div class="col-fill" style="height:18.5%" title="2–4 ms: 5 queries"></div></div><div class="col-value">5</div><div class="col-label">2–4</div></div><div class="col"><div class="col-track"><div class="col-fill" style="height:33.3%" title="4–6 ms: 9 queries"></div></div><div class="col-value">9</div><div class="col-label">4–6</div></div><div class="col"><div class="col-track"><div class="col-fill" style="height:100.0%" title="6–8 ms: 27 queries"></div></div><div class="col-value">27</div><div class="col-label">6–8</div></div><div class="col"><div class="col-track"><div class="col-fill" style="height:85.2%" title="8–10 ms: 23 queries"></div></div><div class="col-value">23</div><div class="col-label">8–10</div></div><div class="col"><div class="col-track"><div class="col-fill" style="height:66.7%" title="10–12 ms: 18 queries"></div></div><div class="col-value">18</div><div class="col-label">10–12</div></div><div class="col"><div class="col-track"><div class="col-fill" style="height:51.9%" title="12–15 ms: 14 queries"></div></div><div class="col-value">14</div><div class="col-label">12–15</div></div><div class="col"><div class="col-track"><div class="col-fill" style="height:3.7%" title="15–20 ms: 1 queries"></div></div><div class="col-value">1</div><div class="col-label">15–20</div></div><div class="col"><div class="col-track"><div class="col-fill" style="height:0.0%" title="20–30 ms: 0 queries"></div></div><div class="col-value"></div><div class="col-label">20–30</div></div><div class="col"><div class="col-track"><div class="col-fill" style="height:0.0%" title="30+ ms: 0 queries"></div></div><div class="col-value"></div><div class="col-label">30+</div></div></div>
+</section>
+
+<section>
+<h2>On-disk footprint</h2>
+<p class="hint">Only index, packs and fst are read while answering a query —
+730 MB, which fits in page cache. The catalog and the raw download are not on the query path.</p>
+<div class="row">
+<div class="row-label">catalog.sqlite<span class="note"></span></div>
+<div class="track"><div class="fill" style="width:100.00%" title="catalog.sqlite: 2607.9 MB"></div></div>
+<div class="row-value">2607.9 MB</div>
+</div><div class="row">
+<div class="row-label">downloads<span class="note"></span></div>
+<div class="track"><div class="fill" style="width:20.12%" title="downloads: 524.7 MB"></div></div>
+<div class="row-value">524.7 MB</div>
+</div><div class="row">
+<div class="row-label">index<span class="note"></span></div>
+<div class="track"><div class="fill" style="width:13.72%" title="index: 357.8 MB"></div></div>
+<div class="row-value">357.8 MB</div>
+</div><div class="row">
+<div class="row-label">packs<span class="note"></span></div>
+<div class="track"><div class="fill" style="width:13.62%" title="packs: 355.2 MB"></div></div>
+<div class="row-value">355.2 MB</div>
+</div><div class="row">
+<div class="row-label">fst<span class="note"></span></div>
+<div class="track"><div class="fill" style="width:0.65%" title="fst: 17.0 MB"></div></div>
+<div class="row-value">17.0 MB</div>
+</div>
+</section>
+
+<div class="tiles"><div class="tile">
+<div class="tile-value">192,337<span class="unit"></span></div>
+<div class="tile-label">documents</div>
+<div class="tile-note">Bangla Wikipedia</div>
+</div><div class="tile">
+<div class="tile-value">1,239,011<span class="unit"></span></div>
+<div class="tile-label">chunks</div>
+<div class="tile-note">6.4 per document</div>
+</div><div class="tile">
+<div class="tile-value">3,348,212<span class="unit"></span></div>
+<div class="tile-label">links</div>
+<div class="tile-note">1,836,707 resolved internally</div>
+</div><div class="tile">
+<div class="tile-value">730<span class="unit">MB</span></div>
+<div class="tile-label">query path on disk</div>
+<div class="tile-note">index + packs + dictionaries</div>
+</div><div class="tile">
+<div class="tile-value">2.5<span class="unit">GB</span></div>
+<div class="tile-label">catalog</div>
+<div class="tile-note">not touched while searching</div>
+</div></div>
+
+<section>
+<h2>Every query that missed</h2>
+<p class="hint">10 wrong, 2 correct only inside the top 5.
+“searched as” is the query after spelling correction and transliteration.</p>
+<div class="scroll"><table>
+<thead><tr><th>grade</th><th>category</th><th>query</th><th>searched as</th><th>top result</th><th>expected</th><th>hits</th></tr></thead>
+<tbody><tr><td><span class="pill pill-fail">fail</span></td><td class="mono">banglish</td><td>bissho bidyalay</td><td>বিশ্ব বিদ্যালয</td><td>—</td><td>বিশ্ববিদ্যালয়</td><td class="num">0</td></tr><tr><td><span class="pill pill-fail">fail</span></td><td class="mono">banglish</td><td>bongobondhu</td><td>bongobondhu</td><td>—</td><td>বঙ্গবন্ধু</td><td class="num">0</td></tr><tr><td><span class="pill pill-fail">fail</span></td><td class="mono">banglish</td><td>shekh mujibur rahman</td><td>সহ রহমান</td><td>তারেক রহমান</td><td>মুজিবুর</td><td class="num">10</td></tr><tr><td><span class="pill pill-fail">fail</span></td><td class="mono">banglish</td><td>coxs bazar</td><td>কোষ বাজার</td><td>শুক্রাণু</td><td>কক্সবাজার</td><td class="num">10</td></tr><tr><td><span class="pill pill-fail">fail</span></td><td class="mono">banglish</td><td>bongopshagor</td><td>bongopshagor</td><td>—</td><td>বঙ্গোপসাগর</td><td class="num">0</td></tr><tr><td><span class="pill pill-near">near</span></td><td class="mono">misspelled-bn</td><td>চটগ্রাম</td><td>চটগ্রাম</td><td>শান্তি বাহিনী</td><td>চট্টগ্রাম</td><td class="num">10</td></tr><tr><td><span class="pill pill-near">near</span></td><td class="mono">misspelled-bn</td><td>বিস্ববিদ্যালয়</td><td>বিস্ববিদ্যালয়</td><td>জ্যাক শসট্যাক</td><td>বিশ্ববিদ্যালয়</td><td class="num">7</td></tr><tr><td><span class="pill pill-fail">fail</span></td><td class="mono">misspelled-bn</td><td>পদমা সেতু</td><td>পদ সেতু</td><td>সৈয়দ আবুল হোসেন</td><td>পদ্মা সেতু</td><td class="num">10</td></tr><tr><td><span class="pill pill-fail">fail</span></td><td class="mono">misspelled-bn</td><td>বাঙলা ভাষা</td><td>বাঙলা ভাষা</td><td>বাঙলা (চলচ্চিত্র)</td><td>বাংলা</td><td class="num">10</td></tr><tr><td><span class="pill pill-fail">fail</span></td><td class="mono">misspelled-bn</td><td>জাতিয় সংসদ</td><td>জাতিয় সংসদ</td><td>ওয়ারেসাত হোসেন বেলাল</td><td>সংসদ</td><td class="num">3</td></tr><tr><td><span class="pill pill-fail">fail</span></td><td class="mono">misspelled-bn</td><td>ঢাকা বিস্ববিদ্যালয়</td><td>ঢাকা বিস্ববিদ্যালয়</td><td>আবুল কালাম আজাদ চৌধুরী</td><td>ঢাকা বিশ্ববিদ্যালয়</td><td class="num">1</td></tr><tr><td><span class="pill pill-fail">fail</span></td><td class="mono">nonsense</td><td>99999999999</td><td>9999999999</td><td>শতকোটি</td><td>—</td><td class="num">3</td></tr></tbody></table></div>
+</section>
+
+<section>
+<h2>All 100 queries</h2>
+<details><summary>Show the full table</summary>
+<div class="scroll"><table>
+<thead><tr><th>grade</th><th>category</th><th>query</th><th>searched as</th><th>top result</th><th>hits</th><th>p50 ms</th><th>server ms</th><th>first ms</th></tr></thead>
+<tbody><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">easy-bn</td><td>ঢাকা</td><td>ঢাকা</td><td>ঢাকা</td><td class="num">10</td><td class="num">7.39</td><td class="num">6.0</td><td class="num">29.17</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">easy-bn</td><td>বাংলাদেশ</td><td>বাংলাদেশ</td><td>বাংলাদেশ</td><td class="num">10</td><td class="num">8.95</td><td class="num">7.0</td><td class="num">17.88</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">easy-bn</td><td>রবীন্দ্রনাথ ঠাকুর</td><td>রবীন্দ্রনাথ ঠাকুর</td><td>রবীন্দ্রনাথ ঠাকুর</td><td class="num">10</td><td class="num">8.83</td><td class="num">7.0</td><td class="num">18.25</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">easy-bn</td><td>কাজী নজরুল ইসলাম</td><td>কাজী নজরুল ইসলাম</td><td>কাজী নজরুল ইসলাম</td><td class="num">10</td><td class="num">8.93</td><td class="num">7.0</td><td class="num">18.97</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">easy-bn</td><td>পদ্মা নদী</td><td>পদ্মা নদী</td><td>পদ্মা নদী</td><td class="num">10</td><td class="num">10.39</td><td class="num">9.0</td><td class="num">19.28</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">easy-bn</td><td>সুন্দরবন</td><td>সুন্দরবন</td><td>সুন্দরবন</td><td class="num">10</td><td class="num">6.72</td><td class="num">5.0</td><td class="num">16.56</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">easy-bn</td><td>চট্টগ্রাম</td><td>চট্টগ্রাম</td><td>চট্টগ্রাম</td><td class="num">10</td><td class="num">7.28</td><td class="num">5.5</td><td class="num">12.59</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">easy-bn</td><td>কলকাতা</td><td>কলকাতা</td><td>কলকাতা</td><td class="num">10</td><td class="num">8.02</td><td class="num">6.0</td><td class="num">16.87</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">easy-bn</td><td>বাংলা ভাষা</td><td>বাংলা ভাষা</td><td>বাংলা ভাষা</td><td class="num">10</td><td class="num">11.4</td><td class="num">10.0</td><td class="num">19.21</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">easy-bn</td><td>ভারত</td><td>ভারত</td><td>ভারত অধিরাজ্য</td><td class="num">10</td><td class="num">7.53</td><td class="num">6.0</td><td class="num">16.49</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">easy-bn</td><td>সিলেট</td><td>সিলেট</td><td>সিলেট</td><td class="num">10</td><td class="num">7.71</td><td class="num">6.0</td><td class="num">13.87</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">easy-bn</td><td>রাজশাহী</td><td>রাজশাহী</td><td>রাজশাহী</td><td class="num">10</td><td class="num">8.69</td><td class="num">7.0</td><td class="num">12.67</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">easy-bn</td><td>খুলনা</td><td>খুলনা</td><td>খুলনা</td><td class="num">10</td><td class="num">6.14</td><td class="num">4.5</td><td class="num">12.24</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">easy-bn</td><td>ময়মনসিংহ</td><td>ময়মনসিংহ</td><td>ময়মনসিংহ</td><td class="num">10</td><td class="num">6.9</td><td class="num">5.0</td><td class="num">13.1</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">easy-bn</td><td>বরিশাল</td><td>বরিশাল</td><td>বরিশাল</td><td class="num">10</td><td class="num">7.32</td><td class="num">5.5</td><td class="num">14.22</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">easy-bn</td><td>কক্সবাজার</td><td>কক্সবাজার</td><td>কক্সবাজার</td><td class="num">10</td><td class="num">5.78</td><td class="num">4.0</td><td class="num">13.61</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">easy-bn</td><td>শেখ মুজিবুর রহমান</td><td>শেখ মুজিবুর রহমান</td><td>শেখ মুজিবুর রহমান</td><td class="num">10</td><td class="num">11.99</td><td class="num">10.0</td><td class="num">19.41</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">easy-bn</td><td>জাতীয় সংসদ</td><td>জাতীয় সংসদ</td><td>জাতীয় সংসদ</td><td class="num">10</td><td class="num">8.86</td><td class="num">7.0</td><td class="num">17.94</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">easy-bn</td><td>বঙ্গোপসাগর</td><td>বঙ্গোপসাগর</td><td>বঙ্গোপসাগর</td><td class="num">10</td><td class="num">7.49</td><td class="num">6.0</td><td class="num">14.75</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">easy-bn</td><td>পদ্মা সেতু</td><td>পদ্মা সেতু</td><td>পদ্মা সেতু</td><td class="num">10</td><td class="num">6.49</td><td class="num">5.0</td><td class="num">13.52</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">complex-bn</td><td>ভাষা আন্দোলন</td><td>ভাষা আন্দোলন</td><td>বাংলা ভাষা আন্দোলন</td><td class="num">10</td><td class="num">10.32</td><td class="num">9.0</td><td class="num">17.3</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">complex-bn</td><td>মুক্তিযুদ্ধ ১৯৭১</td><td>মুক্তিযুদ্ধ ১৯৭১</td><td>মুক্তিযুদ্ধ জাদুঘর</td><td class="num">10</td><td class="num">11.37</td><td class="num">9.5</td><td class="num">18.87</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">complex-bn</td><td>&quot;ঢাকা বিশ্ববিদ্যালয়&quot;</td><td>&quot;ঢাকা বিশ্ববিদ্যালয়&quot;</td><td>ঢাকা বিশ্ববিদ্যালয়</td><td class="num">10</td><td class="num">8.74</td><td class="num">7.0</td><td class="num">16.36</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">complex-bn</td><td>বাংলাদেশের অর্থনীতি</td><td>বাংলাদেশের অর্থনীতি</td><td>বাংলাদেশের অর্থনীতি</td><td class="num">10</td><td class="num">10.76</td><td class="num">9.0</td><td class="num">19.6</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">complex-bn</td><td>বাংলাদেশের ইতিহাস</td><td>বাংলাদেশের ইতিহাস</td><td>বাংলাদেশের ইতিহাস</td><td class="num">10</td><td class="num">12.37</td><td class="num">11.0</td><td class="num">18.53</td></tr><tr><td><span class="pill pill-unjudged">unjudged</span></td><td class="mono">complex-bn</td><td>নোবেল পুরস্কার বিজয়ী বাঙালি</td><td>নোবেল পুরস্কার বিজয়ী বাঙালি</td><td>নোবেল পুরস্কার বিজয়ী বাঙালিদের তালিকা</td><td class="num">10</td><td class="num">14.47</td><td class="num">12.5</td><td class="num">22.83</td></tr><tr><td><span class="pill pill-unjudged">unjudged</span></td><td class="mono">complex-bn</td><td>সুন্দরবনের বাঘ</td><td>সুন্দরবনের বাঘ</td><td>বাঘ</td><td class="num">10</td><td class="num">8.57</td><td class="num">7.0</td><td class="num">14.97</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">complex-bn</td><td>বাংলা সাহিত্যের ইতিহাস</td><td>বাংলা সাহিত্যের ইতিহাস</td><td>বাংলা সাহিত্যের ইতিহাস</td><td class="num">10</td><td class="num">12.63</td><td class="num">11.0</td><td class="num">19.78</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">complex-bn</td><td>ঢাকা -বিশ্ববিদ্যালয়</td><td>ঢাকা -বিশ্ববিদ্যালয়</td><td>ঢাকা</td><td class="num">10</td><td class="num">8.16</td><td class="num">6.0</td><td class="num">8.91</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">complex-bn</td><td>&quot;পদ্মা সেতু&quot; নির্মাণ</td><td>&quot;পদ্মা সেতু&quot; নির্মাণ</td><td>পদ্মা সেতু</td><td class="num">10</td><td class="num">5.86</td><td class="num">4.0</td><td class="num">10.2</td></tr><tr><td><span class="pill pill-unjudged">unjudged</span></td><td class="mono">complex-bn</td><td>বাংলাদেশের মুক্তিযুদ্ধে ভারতের ভূমিকা</td><td>বাংলাদেশের মুক্তিযুদ্ধে ভারতের ভূমিকা</td><td>বাংলাদেশের মুক্তিযুদ্ধের সামরিক পরিকল্পনা</td><td class="num">10</td><td class="num">14.88</td><td class="num">12.5</td><td class="num">22.22</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">complex-bn</td><td>রবীন্দ্রনাথের গীতাঞ্জলি</td><td>রবীন্দ্রনাথের গীতাঞ্জলি</td><td>গীতাঞ্জলি</td><td class="num">10</td><td class="num">11.91</td><td class="num">10.0</td><td class="num">19.23</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">complex-bn</td><td>বাংলাদেশ ক্রিকেট দল</td><td>বাংলাদেশ ক্রিকেট দল</td><td>বাংলাদেশ জাতীয় ক্রিকেট দল</td><td class="num">10</td><td class="num">9.93</td><td class="num">8.0</td><td class="num">20.89</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">complex-bn</td><td>২১শে ফেব্রুয়ারি শহীদ মিনার</td><td>২১শে ফেব্রুয়ারি শহীদ মিনার</td><td>কেন্দ্রীয় শহীদ মিনার</td><td class="num">10</td><td class="num">9.64</td><td class="num">8.0</td><td class="num">13.92</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">complex-bn</td><td>বঙ্গভঙ্গ ১৯০৫</td><td>বঙ্গভঙ্গ ১৯০৫</td><td>বঙ্গভঙ্গ (১৯০৫)</td><td class="num">10</td><td class="num">10.04</td><td class="num">8.0</td><td class="num">18.08</td></tr><tr><td><span class="pill pill-unjudged">unjudged</span></td><td class="mono">complex-bn</td><td>জাতীয় কবি lang:bn</td><td>জাতীয় কবি lang:bn</td><td>কবি</td><td class="num">10</td><td class="num">9.36</td><td class="num">8.0</td><td class="num">17.43</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">complex-bn</td><td>&quot;বাংলা একাডেমি&quot;</td><td>&quot;বাংলা একাডেমি&quot;</td><td>বাংলা একাডেমি</td><td class="num">10</td><td class="num">7.87</td><td class="num">6.0</td><td class="num">15.7</td></tr><tr><td><span class="pill pill-unjudged">unjudged</span></td><td class="mono">complex-bn</td><td>নদীমাতৃক বাংলাদেশের কৃষি</td><td>নদীমাতৃক বাংলাদেশের কৃষি</td><td>ধোবাউড়া উপজেলা</td><td class="num">4</td><td class="num">6.21</td><td class="num">5.0</td><td class="num">8.23</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">complex-bn</td><td>হিমালয় পর্বতমালা উৎপত্তি</td><td>হিমালয় পর্বতমালা উৎপত্তি</td><td>হিমালয় পর্বতমালা</td><td class="num">10</td><td class="num">10.56</td><td class="num">9.0</td><td class="num">16.65</td></tr><tr><td><span class="pill pill-unjudged">unjudged</span></td><td class="mono">complex-bn</td><td>ব্রিটিশ ভারতের বাংলা প্রেসিডেন্সি</td><td>ব্রিটিশ ভারতের বাংলা প্রেসিডেন্সি</td><td>ব্রিটিশ ভারতের প্রেসিডেন্সি ও প্রদেশসমূহ</td><td class="num">10</td><td class="num">13.59</td><td class="num">12.0</td><td class="num">20.16</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">banglish</td><td>dhaka</td><td>ঢাকা</td><td>ঢাকা</td><td class="num">10</td><td class="num">7.97</td><td class="num">6.0</td><td class="num">9.34</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">banglish</td><td>bangladesh</td><td>বাংলাদেশ</td><td>বাংলাদেশ</td><td class="num">10</td><td class="num">10.82</td><td class="num">9.0</td><td class="num">11.47</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">banglish</td><td>padma setu</td><td>পদ্মা সেতু</td><td>পদ্মা সেতু</td><td class="num">10</td><td class="num">8.22</td><td class="num">6.5</td><td class="num">8.39</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">banglish</td><td>sundorbon</td><td>সুন্দরবন</td><td>সুন্দরবন</td><td class="num">10</td><td class="num">8.14</td><td class="num">6.5</td><td class="num">16.14</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">banglish</td><td>rabindranath thakur</td><td>রবীন্দ্রনাথ ঠাকুর</td><td>রবীন্দ্রনাথ ঠাকুর</td><td class="num">10</td><td class="num">12.25</td><td class="num">10.0</td><td class="num">12.3</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">banglish</td><td>kazi nazrul islam</td><td>kazi nazrul islam</td><td>কাজী নজরুল ইসলামের সমাধিসৌধ</td><td class="num">5</td><td class="num">7.74</td><td class="num">6.0</td><td class="num">12.73</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">banglish</td><td>bangla bhasha</td><td>বাংলা ভাষা</td><td>বাংলা ভাষা</td><td class="num">10</td><td class="num">12.62</td><td class="num">11.0</td><td class="num">13.97</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">banglish</td><td>chottogram</td><td>চট্টগ্রাম</td><td>চট্টগ্রাম</td><td class="num">10</td><td class="num">8.97</td><td class="num">7.0</td><td class="num">9.13</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">banglish</td><td>kolkata</td><td>কলকাতা</td><td>কলকাতা</td><td class="num">10</td><td class="num">9.27</td><td class="num">7.5</td><td class="num">13.21</td></tr><tr><td><span class="pill pill-fail">fail</span></td><td class="mono">banglish</td><td>bissho bidyalay</td><td>বিশ্ব বিদ্যালয</td><td>—</td><td class="num">0</td><td class="num">4.16</td><td class="num">3.0</td><td class="num">4.19</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">banglish</td><td>muktijuddho</td><td>মুক্তিযুদ্ধ</td><td>মুক্তিযুদ্ধ জাদুঘর</td><td class="num">10</td><td class="num">7.87</td><td class="num">6.0</td><td class="num">14.24</td></tr><tr><td><span class="pill pill-fail">fail</span></td><td class="mono">banglish</td><td>bongobondhu</td><td>bongobondhu</td><td>—</td><td class="num">0</td><td class="num">4.14</td><td class="num">3.0</td><td class="num">4.3</td></tr><tr><td><span class="pill pill-fail">fail</span></td><td class="mono">banglish</td><td>shekh mujibur rahman</td><td>সহ রহমান</td><td>তারেক রহমান</td><td class="num">10</td><td class="num">18.98</td><td class="num">17.5</td><td class="num">26.93</td></tr><tr><td><span class="pill pill-fail">fail</span></td><td class="mono">banglish</td><td>coxs bazar</td><td>কোষ বাজার</td><td>শুক্রাণু</td><td class="num">10</td><td class="num">12.04</td><td class="num">10.0</td><td class="num">19.01</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">banglish</td><td>jatiyo sangsad</td><td>জাতীয় সংসদ</td><td>জাতীয় সংসদ</td><td class="num">10</td><td class="num">12.12</td><td class="num">10.0</td><td class="num">13.4</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">banglish</td><td>amar sonar bangla</td><td>আমার সোনার বাংলা</td><td>আমার সোনার বাংলা</td><td class="num">10</td><td class="num">13.5</td><td class="num">11.0</td><td class="num">21.27</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">banglish</td><td>bhasha andolon</td><td>ভাষা আন্দোলন</td><td>বাংলা ভাষা আন্দোলন</td><td class="num">10</td><td class="num">12.95</td><td class="num">11.0</td><td class="num">14.23</td></tr><tr><td><span class="pill pill-fail">fail</span></td><td class="mono">banglish</td><td>bongopshagor</td><td>bongopshagor</td><td>—</td><td class="num">0</td><td class="num">3.54</td><td class="num">2.0</td><td class="num">3.67</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">banglish</td><td>sylhet</td><td>sylhet</td><td>সিলেট রেলওয়ে স্টেশন</td><td class="num">10</td><td class="num">4.92</td><td class="num">3.0</td><td class="num">13.65</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">banglish</td><td>rajshahi</td><td>রাজশাহী</td><td>রাজশাহী</td><td class="num">10</td><td class="num">9.09</td><td class="num">7.0</td><td class="num">9.54</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">misspelled-bn</td><td>ঢকা</td><td>ঢাকা</td><td>ঢাকা</td><td class="num">10</td><td class="num">8.92</td><td class="num">7.0</td><td class="num">9.36</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">misspelled-bn</td><td>রবিন্দ্রনাথ</td><td>রবীন্দ্রনাথ</td><td>রবীন্দ্রনাথ ঠাকুর</td><td class="num">10</td><td class="num">13.14</td><td class="num">11.0</td><td class="num">17.77</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">misspelled-bn</td><td>বাংলাদেস</td><td>বাংলাদেশ</td><td>বাংলাদেশ</td><td class="num">10</td><td class="num">10.22</td><td class="num">8.5</td><td class="num">11.16</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">misspelled-bn</td><td>সুন্দরবণ</td><td>সুন্দরবন</td><td>সুন্দরবন</td><td class="num">10</td><td class="num">8.09</td><td class="num">6.0</td><td class="num">8.04</td></tr><tr><td><span class="pill pill-near">near</span></td><td class="mono">misspelled-bn</td><td>চটগ্রাম</td><td>চটগ্রাম</td><td>শান্তি বাহিনী</td><td class="num">10</td><td class="num">10.08</td><td class="num">8.5</td><td class="num">11.5</td></tr><tr><td><span class="pill pill-near">near</span></td><td class="mono">misspelled-bn</td><td>বিস্ববিদ্যালয়</td><td>বিস্ববিদ্যালয়</td><td>জ্যাক শসট্যাক</td><td class="num">7</td><td class="num">6.57</td><td class="num">5.0</td><td class="num">9.96</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">misspelled-bn</td><td>কক্সবাজর</td><td>কক্সবাজা</td><td>কক্সবাজার</td><td class="num">10</td><td class="num">6.14</td><td class="num">4.5</td><td class="num">7.92</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">misspelled-bn</td><td>নজরুল ইসলাম কাজি</td><td>নজরুল ইসলাম কাজি</td><td>কাজী নজরুল ইসলাম</td><td class="num">8</td><td class="num">7.98</td><td class="num">6.0</td><td class="num">10.07</td></tr><tr><td><span class="pill pill-fail">fail</span></td><td class="mono">misspelled-bn</td><td>পদমা সেতু</td><td>পদ সেতু</td><td>সৈয়দ আবুল হোসেন</td><td class="num">10</td><td class="num">12.17</td><td class="num">10.0</td><td class="num">20.51</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">misspelled-bn</td><td>মুক্তিযুধ</td><td>মুক্তিযুদ্ধ</td><td>মুক্তিযুদ্ধ জাদুঘর</td><td class="num">10</td><td class="num">8.91</td><td class="num">7.0</td><td class="num">8.94</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">misspelled-bn</td><td>শেখ মুজিবর রহমান</td><td>শেখ মুজিবর রহমান</td><td>শেখ মুজিবুর রহমান</td><td class="num">10</td><td class="num">10.58</td><td class="num">9.0</td><td class="num">15.48</td></tr><tr><td><span class="pill pill-fail">fail</span></td><td class="mono">misspelled-bn</td><td>বাঙলা ভাষা</td><td>বাঙলা ভাষা</td><td>বাঙলা (চলচ্চিত্র)</td><td class="num">10</td><td class="num">8.91</td><td class="num">7.0</td><td class="num">14.12</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">misspelled-bn</td><td>ভাসা আন্দোলন</td><td>ভাসা আন্দোলন</td><td>ভাষা আন্দোলন (দ্ব্যর্থতা নিরসন)</td><td class="num">10</td><td class="num">10.54</td><td class="num">9.0</td><td class="num">13.99</td></tr><tr><td><span class="pill pill-fail">fail</span></td><td class="mono">misspelled-bn</td><td>জাতিয় সংসদ</td><td>জাতিয় সংসদ</td><td>ওয়ারেসাত হোসেন বেলাল</td><td class="num">3</td><td class="num">5.66</td><td class="num">4.0</td><td class="num">6.82</td></tr><tr><td><span class="pill pill-fail">fail</span></td><td class="mono">misspelled-bn</td><td>ঢাকা বিস্ববিদ্যালয়</td><td>ঢাকা বিস্ববিদ্যালয়</td><td>আবুল কালাম আজাদ চৌধুরী</td><td class="num">1</td><td class="num">3.06</td><td class="num">1.0</td><td class="num">3.08</td></tr><tr><td><span class="pill pill-unjudged">unjudged</span></td><td class="mono">english</td><td>dhaka university</td><td>dhaka university</td><td>ঢাকা বিশ্ববিদ্যালয়</td><td class="num">10</td><td class="num">6.45</td><td class="num">5.0</td><td class="num">13.22</td></tr><tr><td><span class="pill pill-unjudged">unjudged</span></td><td class="mono">english</td><td>bengal</td><td>bengal</td><td>আ গ্রামার অব দ্য বেঙ্গল ল্যাঙ্গুয়েজ</td><td class="num">10</td><td class="num">10.78</td><td class="num">9.0</td><td class="num">17.79</td></tr><tr><td><span class="pill pill-unjudged">unjudged</span></td><td class="mono">english</td><td>bangladesh liberation war</td><td>bangladesh liberation war</td><td>জাতীয় গণহত্যা স্মরণ দিবস</td><td class="num">10</td><td class="num">11.95</td><td class="num">10.0</td><td class="num">15.03</td></tr><tr><td><span class="pill pill-unjudged">unjudged</span></td><td class="mono">english</td><td>rabindranath tagore</td><td>rabindranath tagore</td><td>রবীন্দ্রনাথ ঠাকুরের শেষ জীবন</td><td class="num">10</td><td class="num">7.29</td><td class="num">5.5</td><td class="num">14.1</td></tr><tr><td><span class="pill pill-unjudged">unjudged</span></td><td class="mono">english</td><td>bay of bengal</td><td>bay of bengal</td><td>১৯৪১-এর আন্দামান দ্বীপপুঞ্জের ভূমিকম্প</td><td class="num">10</td><td class="num">7.58</td><td class="num">6.0</td><td class="num">12.71</td></tr><tr><td><span class="pill pill-unjudged">unjudged</span></td><td class="mono">english</td><td>himalaya</td><td>himalaya</td><td>সালতোরো কাংরি</td><td class="num">10</td><td class="num">6.19</td><td class="num">4.0</td><td class="num">13.42</td></tr><tr><td><span class="pill pill-unjudged">unjudged</span></td><td class="mono">english</td><td>cricket</td><td>cricket</td><td>উইজডেন ক্রিকেটার্স অ্যালমেনাক</td><td class="num">10</td><td class="num">8.18</td><td class="num">6.5</td><td class="num">15.38</td></tr><tr><td><span class="pill pill-unjudged">unjudged</span></td><td class="mono">english</td><td>nobel prize</td><td>nobel prize</td><td>রসায়নে নোবেল পুরস্কার</td><td class="num">10</td><td class="num">8.73</td><td class="num">7.0</td><td class="num">18.32</td></tr><tr><td><span class="pill pill-unjudged">unjudged</span></td><td class="mono">english</td><td>indian subcontinent</td><td>indian subcontinent</td><td>এশিয়ার ভূগোল</td><td class="num">10</td><td class="num">6.17</td><td class="num">4.5</td><td class="num">16.07</td></tr><tr><td><span class="pill pill-unjudged">unjudged</span></td><td class="mono">english</td><td>mango</td><td>mango</td><td>আম</td><td class="num">10</td><td class="num">5.75</td><td class="num">4.0</td><td class="num">15.07</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">nonsense</td><td>qwertyasdf</td><td>qwertyasdf</td><td>—</td><td class="num">0</td><td class="num">1.2</td><td class="num">0.0</td><td class="num">1.21</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">nonsense</td><td>zzzzxxxxqqqq</td><td>zzzzxxxxqqqq</td><td>—</td><td class="num">0</td><td class="num">7.72</td><td class="num">6.0</td><td class="num">7.84</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">nonsense</td><td>ঝঝঝঝঞঞঞ</td><td>ঝঝঝঝঞঞঞ</td><td>—</td><td class="num">0</td><td class="num">2.0</td><td class="num">1.0</td><td class="num">2.14</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">nonsense</td><td>flurbgleznak</td><td>flurbgleznak</td><td>—</td><td class="num">0</td><td class="num">1.5</td><td class="num">0.0</td><td class="num">1.53</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">nonsense</td><td>xyzzyplughfoo</td><td>xyzzyplughfoo</td><td>—</td><td class="num">0</td><td class="num">1.72</td><td class="num">0.0</td><td class="num">1.8</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">nonsense</td><td>ক্ষক্ষক্ষঢঢঢ</td><td>ক্ষক্ষক্ষঢঢঢ</td><td>—</td><td class="num">0</td><td class="num">2.59</td><td class="num">1.0</td><td class="num">2.56</td></tr><tr><td><span class="pill pill-fail">fail</span></td><td class="mono">nonsense</td><td>99999999999</td><td>9999999999</td><td>শতকোটি</td><td class="num">3</td><td class="num">4.71</td><td class="num">3.0</td><td class="num">6.08</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">nonsense</td><td>blorptronic quasifoo</td><td>blorptronic quasifoo</td><td>—</td><td class="num">0</td><td class="num">6.68</td><td class="num">5.0</td><td class="num">6.82</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">nonsense</td><td>ঢঢঢঢঢঢঢঢ</td><td>ঢঢঢঢঢঢঢঢ</td><td>—</td><td class="num">0</td><td class="num">4.61</td><td class="num">3.0</td><td class="num">4.63</td></tr><tr><td><span class="pill pill-pass">pass</span></td><td class="mono">nonsense</td><td>jabberwockyvorpal</td><td>jabberwockyvorpal</td><td>—</td><td class="num">0</td><td class="num">2.93</td><td class="num">1.0</td><td class="num">3.02</td></tr><tr><td><span class="pill pill-unjudged">unjudged</span></td><td class="mono">mixed</td><td>১৯৭১ সালের যুদ্ধ</td><td>১৯৭১ সালের যুদ্ধ</td><td>ভারত-পাকিস্তান যুদ্ধ ১৯৭১</td><td class="num">10</td><td class="num">12.55</td><td class="num">11.0</td><td class="num">18.27</td></tr><tr><td><span class="pill pill-unjudged">unjudged</span></td><td class="mono">mixed</td><td>1971 war</td><td>1971 war</td><td>১৯৭১-এ বাংলাদেশ</td><td class="num">10</td><td class="num">10.71</td><td class="num">9.0</td><td class="num">14.76</td></tr><tr><td><span class="pill pill-unjudged">unjudged</span></td><td class="mono">mixed</td><td>ঢাকা 2024</td><td>ঢাকা 2024</td><td>ঢাকা-১৯</td><td class="num">10</td><td class="num">10.06</td><td class="num">8.0</td><td class="num">18.49</td></tr><tr><td><span class="pill pill-unjudged">unjudged</span></td><td class="mono">mixed</td><td>covid-19 বাংলাদেশ</td><td>covid-19 বাংলাদেশ</td><td>বাংলাদেশ জাতীয় অনূর্ধ্ব-১৯ নারী ক্রিকেট দল</td><td class="num">10</td><td class="num">7.98</td><td class="num">6.0</td><td class="num">13.42</td></tr><tr><td><span class="pill pill-unjudged">unjudged</span></td><td class="mono">mixed</td><td>bangladesh ক্রিকেট</td><td>bangladesh ক্রিকেট</td><td>জিম্বাবুয়ে জাতীয় ক্রিকেট দল</td><td class="num">10</td><td class="num">7.99</td><td class="num">6.0</td><td class="num">15.17</td></tr></tbody></table></div>
+</details>
+</section>
+</div></body></html>

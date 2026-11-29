@@ -1,0 +1,407 @@
+use anyhow::Result;
+use rusqlite::{params, Connection, OptionalExtension};
+
+use crate::config::Paths;
+use crate::store::pack::Location;
+use crate::types::{Doc, DocId};
+
+pub struct SourceMeta {
+    pub kind: String,
+    pub name: String,
+    pub home_url: String,
+    pub licence: String,
+    pub attribution: String,
+    pub snapshot_at: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct DocRow {
+    pub doc_id: DocId,
+    pub title: String,
+    pub canonical_uri: String,
+    pub lang: String,
+    pub static_rank: f64,
+    pub anchor_in: String,
+    pub location: Location,
+    pub snapshot_at: i64,
+    pub noarchive: bool,
+    pub source_name: String,
+    pub licence: String,
+    pub attribution: String,
+    pub allow_cache: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ChunkRow {
+    pub chunk_id: i64,
+    pub ord: u32,
+    pub heading_path: String,
+    pub anchor: String,
+    pub start_byte: usize,
+    pub end_byte: usize,
+    pub lang: String,
+    pub token_count: u32,
+}
+
+pub struct Catalog {
+    conn: Connection,
+}
+
+impl Catalog {
+    pub fn open(paths: &Paths) -> Result<Self> {
+        let conn = Connection::open(paths.catalog())?;
+        conn.execute_batch(include_str!("schema.sql"))?;
+        Ok(Self { conn })
+    }
+
+    pub fn open_readonly(paths: &Paths) -> Result<Self> {
+        let conn = Connection::open(paths.catalog())?;
+        conn.execute_batch("PRAGMA query_only = ON;")?;
+        Ok(Self { conn })
+    }
+
+    pub fn upsert_source(&self, meta: &SourceMeta) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO source (kind, name, home_url, licence, attribution, snapshot_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(name) DO UPDATE SET snapshot_at = excluded.snapshot_at",
+            params![
+                meta.kind,
+                meta.name,
+                meta.home_url,
+                meta.licence,
+                meta.attribution,
+                meta.snapshot_at
+            ],
+        )?;
+        let id: i64 = self.conn.query_row(
+            "SELECT source_id FROM source WHERE name = ?1",
+            params![meta.name],
+            |r| r.get(0),
+        )?;
+        Ok(id)
+    }
+
+    pub fn begin(&self) -> Result<()> {
+        self.conn.execute_batch("BEGIN IMMEDIATE;")?;
+        Ok(())
+    }
+
+    pub fn commit(&self) -> Result<()> {
+        self.conn.execute_batch("COMMIT;")?;
+        Ok(())
+    }
+
+    pub fn content_seen(&self, hash: &[u8; 32]) -> Result<Option<DocId>> {
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT doc_id FROM document WHERE content_hash = ?1 LIMIT 1")?;
+        let row: Option<Vec<u8>> = stmt
+            .query_row(params![&hash[..]], |r| r.get(0))
+            .optional()?;
+        Ok(row.and_then(|v| v.try_into().ok()))
+    }
+
+    pub fn near_duplicate_of(&self, fingerprint: u64, exclude: &DocId) -> Result<Option<DocId>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT doc_id, simhash FROM document
+             WHERE simhash = ?1 AND dupe_of IS NULL LIMIT 4",
+        )?;
+        let rows = stmt.query_map(params![fingerprint as i64], |r| {
+            let raw: Vec<u8> = r.get(0)?;
+            let other: i64 = r.get(1)?;
+            Ok((raw, other as u64))
+        })?;
+        for row in rows {
+            let (raw, other) = row?;
+            if crate::simhash::distance(fingerprint, other) > 0 {
+                continue;
+            }
+            if let Ok(id) = <Vec<u8> as TryInto<DocId>>::try_into(raw) {
+                if &id != exclude {
+                    return Ok(Some(id));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    pub fn insert_doc(
+        &self,
+        source_id: i64,
+        doc: &Doc,
+        loc: Location,
+        snapshot_at: i64,
+        dupe_of: Option<DocId>,
+    ) -> Result<()> {
+        let total_tokens: u32 = doc.chunks.iter().map(|c| c.token_count).sum();
+        let mut doc_stmt = self.conn.prepare_cached(
+            "INSERT OR REPLACE INTO document
+             (doc_id, source_id, uri, canonical_uri, title, lang, byte_len, token_count,
+              content_hash, simhash, dupe_of, pack_id, pack_offset, pack_len, snapshot_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+        )?;
+        doc_stmt.execute(
+            params![
+                &doc.id[..],
+                source_id,
+                doc.uri,
+                doc.canonical_uri,
+                doc.title,
+                doc.lang,
+                doc.body.len() as i64,
+                total_tokens as i64,
+                &doc.content_hash[..],
+                doc.simhash as i64,
+                dupe_of.map(|d| d.to_vec()),
+                loc.pack_id,
+                loc.offset as i64,
+                loc.len as i64,
+                snapshot_at,
+            ],
+        )?;
+        if dupe_of.is_some() {
+            return Ok(());
+        }
+        let mut chunk_stmt = self.conn.prepare_cached(
+            "INSERT OR REPLACE INTO chunk
+             (doc_id, ord, heading_path, anchor, start_byte, end_byte, lang, token_count)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+        )?;
+        for c in &doc.chunks {
+            chunk_stmt.execute(params![
+                &doc.id[..],
+                c.ord,
+                c.heading_path,
+                c.anchor,
+                c.start as i64,
+                c.end as i64,
+                c.lang,
+                c.token_count,
+            ])?;
+        }
+        let mut link_stmt = self.conn.prepare_cached(
+            "INSERT OR IGNORE INTO link (src_doc_id, dst_uri, anchor_text) VALUES (?1,?2,?3)",
+        )?;
+        for l in &doc.links {
+            link_stmt.execute(params![&doc.id[..], l.dst_uri, l.anchor])?;
+        }
+        Ok(())
+    }
+
+    pub fn resolve_links(&self) -> Result<usize> {
+        self.conn.execute_batch(
+            "UPDATE link SET dst_doc_id = (
+                 SELECT d.doc_id FROM document d WHERE d.canonical_uri = link.dst_uri
+             ) WHERE dst_doc_id IS NULL;",
+        )?;
+        let changed = self.conn.execute_batch(
+            "UPDATE document SET inlink_count = (
+                 SELECT COUNT(*) FROM link l WHERE l.dst_doc_id = document.doc_id
+             );
+             UPDATE document SET static_rank = inlink_count;
+             UPDATE document SET anchor_in = COALESCE((
+                 SELECT GROUP_CONCAT(a, ' ') FROM (
+                     SELECT DISTINCT l.anchor_text AS a FROM link l
+                     WHERE l.dst_doc_id = document.doc_id AND l.anchor_text <> ''
+                     LIMIT 32
+                 )
+             ), '');",
+        );
+        changed?;
+        let n: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM link WHERE dst_doc_id IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(n as usize)
+    }
+
+    pub fn doc_count(&self) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM document WHERE dupe_of IS NULL",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub fn chunk_count(&self) -> Result<i64> {
+        Ok(self
+            .conn
+            .query_row("SELECT COUNT(*) FROM chunk", [], |r| r.get(0))?)
+    }
+
+    pub fn max_pack_id(&self) -> Result<u32> {
+        let v: Option<i64> = self
+            .conn
+            .query_row("SELECT MAX(pack_id) FROM document", [], |r| r.get(0))
+            .optional()?
+            .flatten();
+        Ok(v.unwrap_or(1) as u32)
+    }
+
+    pub fn checkpoint(&self, source_id: i64, part: &str) -> Result<i64> {
+        let v: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT cursor FROM ingest_checkpoint WHERE source_id = ?1 AND part = ?2",
+                params![source_id, part],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(v.unwrap_or(0))
+    }
+
+    pub fn set_checkpoint(&self, source_id: i64, part: &str, cursor: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO ingest_checkpoint (source_id, part, cursor) VALUES (?1,?2,?3)
+             ON CONFLICT(source_id, part) DO UPDATE SET cursor = excluded.cursor",
+            params![source_id, part, cursor],
+        )?;
+        Ok(())
+    }
+
+    pub fn for_each_doc<F>(&self, mut f: F) -> Result<()>
+    where
+        F: FnMut(DocRow, Vec<ChunkRow>) -> Result<()>,
+    {
+        let mut docs = self.conn.prepare(
+            "SELECT d.doc_id, d.title, d.canonical_uri, d.lang, d.static_rank, d.anchor_in,
+                    d.pack_id, d.pack_offset, d.pack_len, d.snapshot_at, d.noarchive,
+                    s.name, s.licence, s.attribution, s.allow_cache
+             FROM document d JOIN source s ON s.source_id = d.source_id
+             WHERE d.dupe_of IS NULL ORDER BY d.doc_id",
+        )?;
+        let mut rows = docs.query([])?;
+        while let Some(row) = rows.next()? {
+            let doc = doc_row(row)?;
+            let chunks = self.chunks_of(&doc.doc_id)?;
+            f(doc, chunks)?;
+        }
+        Ok(())
+    }
+
+    pub fn chunks_of(&self, doc_id: &DocId) -> Result<Vec<ChunkRow>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT chunk_id, doc_id, ord, heading_path, anchor, start_byte, end_byte,
+                    lang, token_count
+             FROM chunk WHERE doc_id = ?1 ORDER BY ord",
+        )?;
+        let out = stmt
+            .query_map(params![&doc_id[..]], |r| Ok(chunk_row(r)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(out.into_iter().flatten().collect())
+    }
+
+    pub fn chunk(&self, chunk_id: i64) -> Result<Option<(ChunkRow, DocRow)>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT c.chunk_id, c.doc_id, c.ord, c.heading_path, c.anchor, c.start_byte,
+                    c.end_byte, c.lang, c.token_count,
+                    d.doc_id, d.title, d.canonical_uri, d.lang, d.static_rank, d.anchor_in,
+                    d.pack_id, d.pack_offset, d.pack_len, d.snapshot_at, d.noarchive,
+                    s.name, s.licence, s.attribution, s.allow_cache
+             FROM chunk c
+             JOIN document d ON d.doc_id = c.doc_id
+             JOIN source s ON s.source_id = d.source_id
+             WHERE c.chunk_id = ?1",
+        )?;
+        let found = stmt
+            .query_row(params![chunk_id], |r| {
+                let chunk = chunk_row(r);
+                Ok((chunk, doc_row_at(r, 9)))
+            })
+            .optional()?;
+        match found {
+            Some((Ok(c), Ok(d))) => Ok(Some((c, d))),
+            _ => Ok(None),
+        }
+    }
+
+    pub fn doc(&self, doc_id: &DocId) -> Result<Option<DocRow>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT d.doc_id, d.title, d.canonical_uri, d.lang, d.static_rank, d.anchor_in,
+                    d.pack_id, d.pack_offset, d.pack_len, d.snapshot_at, d.noarchive,
+                    s.name, s.licence, s.attribution, s.allow_cache
+             FROM document d JOIN source s ON s.source_id = d.source_id
+             WHERE d.doc_id = ?1",
+        )?;
+        let row = stmt
+            .query_row(params![&doc_id[..]], |r| Ok(doc_row(r)))
+            .optional()?;
+        Ok(row.transpose()?)
+    }
+
+    pub fn record_generation(&self, gen: u32, path: &str, docs: i64, bytes: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO generation (gen, path, doc_count, bytes, built_at, state)
+             VALUES (?1,?2,?3,?4,?5,'live')",
+            params![gen, path, docs, bytes, now()],
+        )?;
+        Ok(())
+    }
+
+    pub fn log_query(
+        &self,
+        raw: &str,
+        corrected: Option<&str>,
+        mode: &str,
+        n: usize,
+        took_us: u64,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO query_log (ts, raw, corrected, mode, n_results, took_us)
+             VALUES (?1,?2,?3,?4,?5,?6)",
+            params![now(), raw, corrected, mode, n as i64, took_us as i64],
+        )?;
+        Ok(())
+    }
+}
+
+fn doc_row(r: &rusqlite::Row) -> rusqlite::Result<DocRow> {
+    doc_row_at(r, 0)
+}
+
+fn doc_row_at(r: &rusqlite::Row, base: usize) -> rusqlite::Result<DocRow> {
+    let raw: Vec<u8> = r.get(base)?;
+    let mut doc_id = [0u8; 16];
+    doc_id.copy_from_slice(&raw[..16]);
+    Ok(DocRow {
+        doc_id,
+        title: r.get(base + 1)?,
+        canonical_uri: r.get(base + 2)?,
+        lang: r.get(base + 3)?,
+        static_rank: r.get(base + 4)?,
+        anchor_in: r.get(base + 5)?,
+        location: Location {
+            pack_id: r.get(base + 6)?,
+            offset: r.get::<_, i64>(base + 7)? as u64,
+            len: r.get::<_, i64>(base + 8)? as u32,
+        },
+        snapshot_at: r.get(base + 9)?,
+        noarchive: r.get::<_, i64>(base + 10)? != 0,
+        source_name: r.get(base + 11)?,
+        licence: r.get(base + 12)?,
+        attribution: r.get(base + 13)?,
+        allow_cache: r.get::<_, i64>(base + 14)? != 0,
+    })
+}
+
+fn chunk_row(r: &rusqlite::Row) -> rusqlite::Result<ChunkRow> {
+    Ok(ChunkRow {
+        chunk_id: r.get(0)?,
+        ord: r.get(2)?,
+        heading_path: r.get(3)?,
+        anchor: r.get(4)?,
+        start_byte: r.get::<_, i64>(5)? as usize,
+        end_byte: r.get::<_, i64>(6)? as usize,
+        lang: r.get(7)?,
+        token_count: r.get(8)?,
+    })
+}
+
+pub fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
