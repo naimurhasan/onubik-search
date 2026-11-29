@@ -62,12 +62,8 @@ CREATE TABLE IF NOT EXISTS link (
   src_doc_id  BLOB NOT NULL REFERENCES document(doc_id),
   dst_key     TEXT NOT NULL,
   dst_doc_id  BLOB,
-  anchor_text TEXT NOT NULL DEFAULT '',
-  PRIMARY KEY (src_doc_id, dst_key)
-) WITHOUT ROWID;
-
-CREATE INDEX IF NOT EXISTS link_dst_key ON link(dst_key);
-CREATE INDEX IF NOT EXISTS link_dst_doc ON link(dst_doc_id);
+  anchor_text TEXT NOT NULL DEFAULT ''
+);
 
 CREATE TABLE IF NOT EXISTS ingest_checkpoint (
   source_id INTEGER NOT NULL,

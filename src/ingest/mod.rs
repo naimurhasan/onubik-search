@@ -20,7 +20,7 @@ use crate::text::script::is_bengali;
 use crate::types::{doc_id, Doc};
 use crate::wikitext::{title_to_key, to_markdown};
 
-const BATCH: usize = 500;
+const BATCH: usize = 5000;
 const MIN_BODY_BYTES: usize = 200;
 
 pub struct IngestStats {
@@ -68,6 +68,7 @@ macro_rules! timed {
 pub fn wikipedia_dump(paths: &Paths, dump: &Path, limit: Option<u64>) -> Result<IngestStats> {
     paths.ensure()?;
     let catalog = Catalog::open(paths)?;
+    catalog.tune_for_bulk()?;
     let dump_name = dump
         .file_name()
         .map(|s| s.to_string_lossy().to_string())

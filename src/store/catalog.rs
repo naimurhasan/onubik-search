@@ -55,6 +55,23 @@ impl Catalog {
         Ok(Self { conn })
     }
 
+    pub fn tune_for_bulk(&self) -> Result<()> {
+        self.conn.execute_batch(
+            "PRAGMA synchronous = OFF;
+             PRAGMA cache_size = -1500000;
+             PRAGMA temp_store = MEMORY;",
+        )?;
+        Ok(())
+    }
+
+    pub fn build_link_indexes(&self) -> Result<()> {
+        self.conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS link_dst_key ON link(dst_key);
+             CREATE INDEX IF NOT EXISTS link_dst_doc ON link(dst_doc_id);",
+        )?;
+        Ok(())
+    }
+
     pub fn open_readonly(paths: &Paths) -> Result<Self> {
         let conn = Connection::open(paths.catalog())?;
         conn.execute_batch("PRAGMA query_only = ON;")?;
@@ -186,15 +203,16 @@ impl Catalog {
             ])?;
         }
         let mut link_stmt = self.conn.prepare_cached(
-            "INSERT OR IGNORE INTO link (src_doc_id, dst_key, anchor_text) VALUES (?1,?2,?3)",
+            "INSERT INTO link (src_doc_id, dst_key, anchor_text) VALUES (?1,?2,?3)",
         )?;
-        for l in &doc.links {
+        for l in crate::store::links::unique(&doc.links) {
             link_stmt.execute(params![&doc.id[..], l.dst_key, l.anchor])?;
         }
         Ok(())
     }
 
     pub fn resolve_links(&self) -> Result<usize> {
+        self.build_link_indexes()?;
         self.conn.execute_batch(
             "UPDATE link SET dst_doc_id = d.doc_id
                  FROM document d
