@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS source (
   kind         TEXT    NOT NULL,
   name         TEXT    NOT NULL UNIQUE,
   home_url     TEXT,
+  url_template TEXT    NOT NULL DEFAULT '',
   licence      TEXT    NOT NULL,
   attribution  TEXT    NOT NULL,
   allow_cache  INTEGER NOT NULL DEFAULT 1,
@@ -19,6 +20,7 @@ CREATE TABLE IF NOT EXISTS document (
   source_id     INTEGER NOT NULL REFERENCES source(source_id),
   uri           TEXT    NOT NULL,
   canonical_uri TEXT    NOT NULL,
+  uri_key       TEXT    NOT NULL DEFAULT '',
   title         TEXT,
   lang          TEXT    NOT NULL,
   byte_len      INTEGER NOT NULL,
@@ -37,6 +39,7 @@ CREATE TABLE IF NOT EXISTS document (
 );
 
 CREATE INDEX IF NOT EXISTS document_canonical ON document(canonical_uri);
+CREATE INDEX IF NOT EXISTS document_uri_key   ON document(uri_key);
 CREATE INDEX IF NOT EXISTS document_content   ON document(content_hash);
 CREATE INDEX IF NOT EXISTS document_simhash   ON document(simhash);
 
@@ -57,13 +60,13 @@ CREATE INDEX IF NOT EXISTS chunk_doc ON chunk(doc_id);
 
 CREATE TABLE IF NOT EXISTS link (
   src_doc_id  BLOB NOT NULL REFERENCES document(doc_id),
-  dst_uri     TEXT NOT NULL,
+  dst_key     TEXT NOT NULL,
   dst_doc_id  BLOB,
   anchor_text TEXT NOT NULL DEFAULT '',
-  PRIMARY KEY (src_doc_id, dst_uri)
+  PRIMARY KEY (src_doc_id, dst_key)
 ) WITHOUT ROWID;
 
-CREATE INDEX IF NOT EXISTS link_dst_uri ON link(dst_uri);
+CREATE INDEX IF NOT EXISTS link_dst_key ON link(dst_key);
 CREATE INDEX IF NOT EXISTS link_dst_doc ON link(dst_doc_id);
 
 CREATE TABLE IF NOT EXISTS ingest_checkpoint (

@@ -1,3 +1,4 @@
+pub mod source;
 pub mod wikipedia;
 
 use std::fs::File;
@@ -11,12 +12,12 @@ use bzip2::read::MultiBzDecoder;
 use crate::chunker::chunk;
 use crate::config::Paths;
 use crate::simhash::simhash;
-use crate::store::catalog::{now, Catalog, SourceMeta};
+use crate::store::catalog::{now, Catalog};
 use crate::store::pack::PackWriter;
 use crate::text::normalize::normalize;
 use crate::text::script::is_bengali;
 use crate::types::{doc_id, Doc};
-use crate::wikitext::{title_to_uri, to_markdown};
+use crate::wikitext::{title_to_key, to_markdown};
 
 const BATCH: usize = 500;
 const MIN_BODY_BYTES: usize = 200;
@@ -66,14 +67,14 @@ macro_rules! timed {
 pub fn wikipedia_dump(paths: &Paths, dump: &Path, limit: Option<u64>) -> Result<IngestStats> {
     paths.ensure()?;
     let catalog = Catalog::open(paths)?;
-    let source_id = catalog.upsert_source(&SourceMeta {
-        kind: "dataset".into(),
-        name: "wikipedia-bn".into(),
-        home_url: "https://bn.wikipedia.org/".into(),
-        licence: "CC-BY-SA-4.0".into(),
-        attribution: "বাংলা উইকিপিডিয়া অবদানকারীগণ · Bangla Wikipedia contributors".into(),
-        snapshot_at: now(),
-    })?;
+    let dump_name = dump
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let meta = source::for_dump(&dump_name);
+    let url_template = meta.url_template.clone();
+    tracing::info!("source {} -> {}", meta.name, meta.url_template);
+    let source_id = catalog.upsert_source(&meta)?;
     let part = dump
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
@@ -130,7 +131,8 @@ pub fn wikipedia_dump(paths: &Paths, dump: &Path, limit: Option<u64>) -> Result<
             return Ok(true);
         }
 
-        let canonical_uri = title_to_uri(&page.title);
+        let uri_key = title_to_key(&page.title);
+        let canonical_uri = source::canonical_uri(&url_template, &uri_key);
         let id = doc_id(&canonical_uri);
         let content_hash = timed!(timers.hash, *blake3::hash(body.as_bytes()).as_bytes());
         let dupe_of = timed!(
@@ -179,6 +181,7 @@ pub fn wikipedia_dump(paths: &Paths, dump: &Path, limit: Option<u64>) -> Result<
             id,
             uri: canonical_uri.clone(),
             canonical_uri,
+            uri_key,
             title: normalize(&page.title),
             lang: if is_bengali(&body) { "bn" } else { "en" }.to_string(),
             simhash: fingerprint,

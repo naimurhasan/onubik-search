@@ -9,6 +9,7 @@ pub struct SourceMeta {
     pub kind: String,
     pub name: String,
     pub home_url: String,
+    pub url_template: String,
     pub licence: String,
     pub attribution: String,
     pub snapshot_at: i64,
@@ -62,13 +63,16 @@ impl Catalog {
 
     pub fn upsert_source(&self, meta: &SourceMeta) -> Result<i64> {
         self.conn.execute(
-            "INSERT INTO source (kind, name, home_url, licence, attribution, snapshot_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT(name) DO UPDATE SET snapshot_at = excluded.snapshot_at",
+            "INSERT INTO source (kind, name, home_url, url_template, licence, attribution, snapshot_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(name) DO UPDATE SET
+                 snapshot_at  = excluded.snapshot_at,
+                 url_template = excluded.url_template",
             params![
                 meta.kind,
                 meta.name,
                 meta.home_url,
+                meta.url_template,
                 meta.licence,
                 meta.attribution,
                 meta.snapshot_at
@@ -137,9 +141,9 @@ impl Catalog {
         let total_tokens: u32 = doc.chunks.iter().map(|c| c.token_count).sum();
         let mut doc_stmt = self.conn.prepare_cached(
             "INSERT OR REPLACE INTO document
-             (doc_id, source_id, uri, canonical_uri, title, lang, byte_len, token_count,
+             (doc_id, source_id, uri, canonical_uri, uri_key, title, lang, byte_len, token_count,
               content_hash, simhash, dupe_of, pack_id, pack_offset, pack_len, snapshot_at)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
         )?;
         doc_stmt.execute(
             params![
@@ -147,6 +151,7 @@ impl Catalog {
                 source_id,
                 doc.uri,
                 doc.canonical_uri,
+                doc.uri_key,
                 doc.title,
                 doc.lang,
                 doc.body.len() as i64,
@@ -181,34 +186,42 @@ impl Catalog {
             ])?;
         }
         let mut link_stmt = self.conn.prepare_cached(
-            "INSERT OR IGNORE INTO link (src_doc_id, dst_uri, anchor_text) VALUES (?1,?2,?3)",
+            "INSERT OR IGNORE INTO link (src_doc_id, dst_key, anchor_text) VALUES (?1,?2,?3)",
         )?;
         for l in &doc.links {
-            link_stmt.execute(params![&doc.id[..], l.dst_uri, l.anchor])?;
+            link_stmt.execute(params![&doc.id[..], l.dst_key, l.anchor])?;
         }
         Ok(())
     }
 
     pub fn resolve_links(&self) -> Result<usize> {
         self.conn.execute_batch(
-            "UPDATE link SET dst_doc_id = (
-                 SELECT d.doc_id FROM document d WHERE d.canonical_uri = link.dst_uri
-             ) WHERE dst_doc_id IS NULL;",
-        )?;
-        let changed = self.conn.execute_batch(
-            "UPDATE document SET inlink_count = (
-                 SELECT COUNT(*) FROM link l WHERE l.dst_doc_id = document.doc_id
-             );
+            "UPDATE link SET dst_doc_id = d.doc_id
+                 FROM document d
+                WHERE d.uri_key = link.dst_key AND link.dst_doc_id IS NULL;
+
+             UPDATE document SET inlink_count = 0, anchor_in = '';
+
+             UPDATE document SET inlink_count = c.n
+                 FROM (SELECT dst_doc_id AS id, COUNT(*) AS n
+                         FROM link WHERE dst_doc_id IS NOT NULL
+                        GROUP BY dst_doc_id) AS c
+                WHERE c.id = document.doc_id;
+
              UPDATE document SET static_rank = inlink_count;
-             UPDATE document SET anchor_in = COALESCE((
-                 SELECT GROUP_CONCAT(a, ' ') FROM (
-                     SELECT DISTINCT l.anchor_text AS a FROM link l
-                     WHERE l.dst_doc_id = document.doc_id AND l.anchor_text <> ''
-                     LIMIT 32
-                 )
-             ), '');",
-        );
-        changed?;
+
+             UPDATE document SET anchor_in = a.txt
+                 FROM (SELECT id, GROUP_CONCAT(anchor_text, ' ') AS txt
+                         FROM (SELECT dst_doc_id AS id, anchor_text,
+                                      ROW_NUMBER() OVER (PARTITION BY dst_doc_id
+                                                             ORDER BY anchor_text) AS rn
+                                 FROM (SELECT DISTINCT dst_doc_id, anchor_text
+                                         FROM link
+                                        WHERE dst_doc_id IS NOT NULL AND anchor_text <> ''))
+                        WHERE rn <= 32
+                        GROUP BY id) AS a
+                WHERE a.id = document.doc_id;",
+        )?;
         let n: i64 = self.conn.query_row(
             "SELECT COUNT(*) FROM link WHERE dst_doc_id IS NOT NULL",
             [],

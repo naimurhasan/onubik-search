@@ -133,7 +133,7 @@ fn inline_markup(src: &str, links: &mut Vec<Link>) -> String {
                     None => (inner, ""),
                 };
                 links.push(Link {
-                    dst_uri: url.to_string(),
+                    dst_key: url.to_string(),
                     anchor: label.to_string(),
                 });
                 out.push_str(if label.is_empty() { url } else { label });
@@ -175,32 +175,18 @@ fn wiki_link(inner: &str, links: &mut Vec<Link>) -> Option<String> {
         return None;
     }
     links.push(Link {
-        dst_uri: title_to_uri(target),
+        dst_key: title_to_key(target),
         anchor: label.to_string(),
     });
     Some(label.to_string())
 }
 
-pub fn title_to_uri(title: &str) -> String {
-    let path: String = title
+pub fn title_to_key(title: &str) -> String {
+    title
         .trim()
         .chars()
         .map(|c| if c == ' ' { '_' } else { c })
-        .collect();
-    format!("https://bn.wikipedia.org/wiki/{}", percent_encode(&path))
-}
-
-fn percent_encode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        let keep = b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'~' | b'/' | b':');
-        if keep {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
+        .collect()
 }
 
 fn clean_lines(src: &str) -> String {
@@ -270,7 +256,7 @@ mod tests {
         assert!(md.contains("রাজধানী"));
         assert!(!md.contains("[["));
         assert_eq!(links.len(), 1);
-        assert!(links[0].dst_uri.contains("wikipedia.org"));
+        assert_eq!(links[0].dst_key, "\u{09a2}\u{09be}\u{0995}\u{09be}");
         assert_eq!(links[0].anchor, "রাজধানী");
     }
 
@@ -304,7 +290,7 @@ mod tests {
         let (md, links) = to_markdown("দেখুন [https://example.com\u{a0}লেবেল] শেষ");
         assert!(md.contains("শেষ"), "got {md:?}");
         assert_eq!(links.len(), 1);
-        assert_eq!(links[0].dst_uri, "https://example.com");
+        assert_eq!(links[0].dst_key, "https://example.com");
     }
 
     #[test]

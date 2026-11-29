@@ -26,7 +26,7 @@ pub fn doc_id_from_hex(hex: &str) -> Option<DocId> {
 
 #[derive(Debug, Clone)]
 pub struct Link {
-    pub dst_uri: String,
+    pub dst_key: String,
     pub anchor: String,
 }
 
@@ -46,6 +46,7 @@ pub struct Doc {
     pub id: DocId,
     pub uri: String,
     pub canonical_uri: String,
+    pub uri_key: String,
     pub title: String,
     pub lang: String,
     pub body: String,
