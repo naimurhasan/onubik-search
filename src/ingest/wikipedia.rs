@@ -1,6 +1,7 @@
 use std::io::BufRead;
 
 use anyhow::Result;
+use crate::ingest::entity;
 use quick_xml::events::Event;
 use quick_xml::Reader;
 
@@ -16,6 +17,16 @@ pub struct Page {
 impl Page {
     pub fn is_article(&self) -> bool {
         self.namespace == 0 && !self.redirect && !self.wikitext.trim().is_empty()
+    }
+}
+
+fn push_field(p: &mut Page, field: Field, value: &str) {
+    match field {
+        Field::Title => p.title.push_str(value),
+        Field::Ns => p.namespace = value.trim().parse().unwrap_or(p.namespace),
+        Field::Id => p.id = value.trim().parse().unwrap_or(p.id),
+        Field::Text => p.wikitext.push_str(value),
+        Field::None => {}
     }
 }
 
@@ -65,13 +76,20 @@ where
                 }
                 let value = t.xml10_content();
                 if let Some(p) = page.as_mut() {
-                    match field {
-                        Field::Title => p.title.push_str(&value),
-                        Field::Ns => p.namespace = value.trim().parse().unwrap_or(p.namespace),
-                        Field::Id => p.id = value.trim().parse().unwrap_or(p.id),
-                        Field::Text => p.wikitext.push_str(&value),
-                        Field::None => {}
-                    }
+                    push_field(p, field, &value);
+                }
+            }
+            Event::GeneralRef(r) => {
+                if field == Field::None {
+                    buf.clear();
+                    continue;
+                }
+                let value = match r.resolve_char_ref() {
+                    Ok(Some(c)) => c.to_string(),
+                    _ => entity::named(&r.xml10_content()),
+                };
+                if let Some(p) = page.as_mut() {
+                    push_field(p, field, &value);
                 }
             }
             Event::End(e) => {
@@ -172,5 +190,41 @@ mod tests {
         })
         .unwrap();
         assert_eq!(count, 1);
+    }
+}
+
+#[cfg(test)]
+mod entity_tests {
+    use super::*;
+
+    const DUMP: &str = r#"<mediawiki><page><title>AT&amp;T</title><ns>0</ns>
+<revision><id>7</id><text xml:space="preserve">[[&lt;!--1952 Summer Olympics--&gt;১৯৫২ গ্রীষ্মকালীন অলিম্পিক|১৯৫২]] আর &amp; আরও &#2534; শেষ।</text></revision></page></mediawiki>"#;
+
+    fn first_page() -> Page {
+        let mut out = None;
+        for_each_page(DUMP.as_bytes(), |p| {
+            out = Some(p.clone());
+            Ok(false)
+        })
+        .unwrap();
+        out.unwrap()
+    }
+
+    #[test]
+    fn entity_references_survive_instead_of_vanishing() {
+        let page = first_page();
+        assert_eq!(page.title, "AT&T", "ampersand dropped from the title");
+        assert!(page.wikitext.contains("<!--"), "got {:?}", page.wikitext);
+        assert!(page.wikitext.contains("-->"), "got {:?}", page.wikitext);
+        assert!(page.wikitext.contains(" & "), "bare ampersand lost");
+        assert!(page.wikitext.contains('০'), "numeric char ref lost");
+    }
+
+    #[test]
+    fn a_commented_link_target_resolves_to_the_real_article() {
+        let page = first_page();
+        let (_md, links) = crate::wikitext::to_markdown(&page.wikitext);
+        assert_eq!(links.len(), 1, "got {links:?}");
+        assert_eq!(links[0].dst_key, "১৯৫২_গ্রীষ্মকালীন_অলিম্পিক");
     }
 }
