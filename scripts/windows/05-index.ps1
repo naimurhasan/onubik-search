@@ -7,7 +7,7 @@ Write-Host "  The spelling, phonetic and autocomplete FSTs are built here from t
 Write-Host ""
 
 $started = Get-Date
-Invoke-Onubik @("build")
+Invoke-OnubikLogged -Arguments @("build") -Tag "build"
 Write-Ok "index built in $([int]((Get-Date) - $started).TotalMinutes) min"
 
 Write-Host ""

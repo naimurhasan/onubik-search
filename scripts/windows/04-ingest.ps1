@@ -25,7 +25,7 @@ Write-Warn "Bangla takes about 35 minutes; English takes hours. Safe to Ctrl-C a
 Write-Host ""
 
 $started = Get-Date
-Invoke-Onubik $arguments
+Invoke-OnubikLogged -Arguments $arguments -Tag "ingest"
 Write-Ok "ingest finished in $([int]((Get-Date) - $started).TotalMinutes) min"
 
 Write-Host ""

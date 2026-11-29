@@ -63,3 +63,14 @@ path touches should live on the HDD — see `wiki/13-deployment-windows.md`.
 The `.noindex` suffix in the default data path is a macOS Spotlight convention. On
 Windows it does nothing; exclude the folder from Windows Search manually (step 01
 prints the reminder — it is the one thing that step cannot automate).
+
+## Why the long jobs use Start-Process, not `>` redirection
+
+A scheduled task that runs `cmd /c "onubik.exe ingest > log 2>&1"` hangs part way
+through: once the 8 KB stdout buffer fills, the write blocks in the kernel and never
+returns. The symptom is a process stuck in `Wait / Executive` doing zero I/O and zero
+CPU on an otherwise idle machine, which looks exactly like a slow disk and is not.
+
+`Invoke-OnubikLogged` in `common.ps1` uses `Start-Process -RedirectStandardOutput`,
+which hands the child a real file handle instead of an inherited console buffer.
+Set `NO_COLOR=1` as well, so the log has no ANSI escapes in it.

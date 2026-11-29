@@ -38,6 +38,19 @@ function Invoke-Onubik {
     if ($LASTEXITCODE -ne 0) { throw "onubik $($Arguments -join ' ') exited $LASTEXITCODE" }
 }
 
+function Invoke-OnubikLogged {
+    param([string[]]$Arguments, [string]$Tag)
+    $exe = Get-OnubikExe
+    $out = Join-Path (Split-Path $OnubikData -Parent) "$Tag.log"
+    $err = Join-Path (Split-Path $OnubikData -Parent) "$Tag.err.log"
+    $env:NO_COLOR = "1"
+    Write-Host "  log  $out"
+    $p = Start-Process -FilePath $exe -ArgumentList (@("--data", $OnubikData) + $Arguments) `
+         -NoNewWindow -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+    if ($p.ExitCode -ne 0) { throw "onubik $($Arguments -join ' ') exited $($p.ExitCode) - see $err" }
+    Get-Content $out -Tail 12
+}
+
 function Get-DumpUrl($corpus) {
     switch ($corpus) {
         "bn" { "https://dumps.wikimedia.org/bnwiki/latest/bnwiki-latest-pages-articles.xml.bz2" }

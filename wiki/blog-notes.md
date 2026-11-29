@@ -117,3 +117,62 @@ Numbers over adjectives. "Blazing fast" means nothing; "p95 of 23 ms over 14 M c
 MacBook Pro" means something. Every architectural claim about scaling should be followed by the
 seam that makes it true, or dropped. Where you don't know, say so — the open questions in
 [decisions.md](decisions.md) are more interesting to readers than confident guesses.
+
+## Measured, 2026-11-30 — Bangla Wikipedia on a 7200 RPM HDD
+
+Machine: AMD Ryzen 5 3400G (4C/8T), 13.9 GB RAM, Toshiba HDWD110 1 TB HDD, Windows 11,
+x86_64-pc-windows-msvc. Everything — index, packfiles, catalog, dump — on the HDD.
+Defender exclusions NOT applied, so these are pessimistic.
+
+### The headline
+
+A 7200 RPM disk costs **1.2× on a cold query** and nothing once warm. Cheap disk is
+viable for search — but only because the index is small, and it is small because
+body text lives in packfiles rather than in the index.
+
+| | cold (strict) | warm |
+|---|---|---|
+| p50 | 17.3 ms | 14.2 ms |
+| p95 | — | 17.5 ms |
+| max | 21.5 ms | — |
+
+"Strict cold" = server process killed and restarted, and RAMMap `-Ew` run to empty the
+standby list, before *each* query. The softer version (standby list emptied but the
+process left running) gave p50 20.7 ms, so the result is robust either way.
+
+### Ingest: the algorithm mattered more than the hardware
+
+| | Mac, SSD, old code | Windows, HDD, new code |
+|---|---|---|
+| ingest | 34 min | **11.2 min** |
+| resolve_links | 13.6 min | **62 s** |
+| catalog | 2,608 MB | **1,044 MB** |
+| index | 358 MB | 328 MB |
+
+Ingest on the *slow* disk is 3× faster than it was on the *fast* one. The fix was not
+hardware.
+
+### The bug that made the HDD look hopeless
+
+First HDD run decayed 76 → 7 docs/s as the catalog grew. `link` was `WITHOUT ROWID`
+keyed on `(src_doc_id, dst_key)` where `src_doc_id` is a blake3 hash — so every row was
+three random B-tree writes, and once the trees outgrew cache each one was a seek. The
+decay *shape* was the clue: a flat-but-slow line is a slow disk, a decaying line is a
+cache falling out from under a random-access pattern.
+
+Making `link` append-only with indexes built after the load took it to a flat ~330 docs/s.
+
+### The bug that cost more time than the real one
+
+The ingest appeared to hang: zero CPU, zero I/O, `Wait / Executive`, on an idle machine.
+Not the disk and not the code — a scheduled task running `cmd /c "... > log 2>&1"` blocks
+forever once the 8 KB stdout buffer fills. The process was wedged writing its own log.
+
+Diagnostic worth keeping: *slow* and *blocked* look alike from outside, but blocked shows
+no CPU **and** no I/O. Check both before tuning anything.
+
+### Still unmeasured
+
+All of the above is 192k documents and a 328 MB index — which fits in 13.9 GB of RAM with
+room to spare. The interesting case is a corpus larger than RAM, where cold is the normal
+state rather than the exception. That is what the English run is for.
