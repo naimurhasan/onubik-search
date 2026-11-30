@@ -31,3 +31,31 @@ anything on a machine where the page cache was actually cold — see
 Accuracy is graded against an expected top-1 article where one defensibly exists.
 Queries with no single right answer are timed but not scored, and counted as
 `unjudged`; they are not failures.
+
+## Cache behaviour report
+
+`bench/cache/` measures where a query's bytes come from, not just how long it takes.
+`report-cache-hdd.html` is the rendered result and `cache-data/` the raw JSON.
+
+```
+python bench/cache/gen_queries.py <catalog.sqlite> queries.json <per-lang> [seed] [skip]
+python bench/cache/measure.py queries.json <mode> out.json [limit]
+python bench/cache/render_cache.py <data-dir> report.html
+```
+
+Modes: `warm` (one pass), `repeat` (N asks in a row), `firsttouch` (empty the file
+cache, then N asks), `cold`, `restart` (restart the server too).
+
+Two things this harness exists to get right:
+
+- **Emptying the file cache must be verified, not assumed.** RAMMap's `-Ew` empties
+  working sets and leaves the page cache untouched; **`-Et`** is the flag that empties
+  the standby list. Every cold reading records the standby-list size at the moment of
+  measurement so the report can prove it. An earlier version used `-Ew` and reported
+  warm numbers as cold.
+- **Cold runs need queries no earlier pass has touched.** `gen_queries.py` takes a seed
+  and an offset so a second, disjoint set can be generated from the same corpus.
+
+On Windows, run `measure.py` without `-I` — it imports `winio` from its own directory.
+Physical read counts come from PDH `\PhysicalDisk` counters, which are system-wide, and
+can exceed the process's logical reads because the OS reads ahead.

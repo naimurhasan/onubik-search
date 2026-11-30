@@ -43,9 +43,10 @@ def stage_mean(rows):
 def hit_tile(rows, label):
     logical = reads(rows, "io", "logical_ops")
     physical = reads(rows, "disk", "physical_ops")
-    rate = 100.0 * st.hit_rate(logical, physical)
-    return c.tile(label, c.fmt(rate, 1), "%", "%s logical reads, %s from disk" % (
-        c.fmt(logical, 0), c.fmt(physical, 0)))
+    n = max(1, len([r for r in rows if ok(r)]))
+    return c.tile(label, c.fmt(100.0 * st.ram_share(logical, physical), 1), "%",
+                  "%s reads asked per query, %s reached the disk"
+                  % (c.fmt(logical / n, 0), c.fmt(physical / n, 1)))
 
 
 def section(title, lead, body):
@@ -71,30 +72,37 @@ def build_hero(warm, cold):
 def build_repeat(repeat):
     times = max(len(r["runs"]) for r in repeat)
     labels = [str(i + 1) for i in range(times)]
-    lat, phys, logi = [], [], []
+    lat, p90, phys, logi = [], [], [], []
     for i in range(times):
         runs = [r["runs"][i] for r in repeat if len(r["runs"]) > i and ok(r["runs"][i])]
         lat.append(st.percentile(walls(runs), 0.5))
+        p90.append(st.percentile(walls(runs), 0.9))
         phys.append(reads(runs, "disk", "physical_ops") / max(1, len(runs)))
         logi.append(reads(runs, "io", "logical_ops") / max(1, len(runs)))
     rows = [
         (labels[i],
          "%s ms" % c.fmt(lat[i], 1),
+         "%s ms" % c.fmt(p90[i], 1),
          "%s" % c.fmt(logi[i], 0),
-         "%s" % c.fmt(phys[i], 0),
-         "%s%%" % c.fmt(100.0 * st.hit_rate(logi[i], phys[i]), 1))
+         "%s" % c.fmt(phys[i], 1),
+         "%s" % c.fmt(st.amplification(logi[i], phys[i]), 2),
+         "%s%%" % c.fmt(100.0 * st.ram_share(logi[i], phys[i]), 1))
         for i in range(times)
     ]
     chart = c.line_chart(labels, [("median latency (ms)", lat)], " ms", log=True)
     chart2 = c.line_chart(labels, [("physical reads", phys), ("logical reads", logi)], "")
     table = c.table(
-        ["run", "median latency", "logical reads", "physical reads", "cache hit"],
-        rows, ["", "num", "num", "num", "num"])
+        ["run", "median", "p90", "reads asked", "reads from disk",
+         "disk reads per asked read", "served from RAM"],
+        rows, ["", "num", "num", "num", "num", "num", "num"])
     return (
         f'<div class="pair"><figure>{chart}<figcaption>Median latency by repeat number '
         f'(log scale) — {len(repeat)} queries, each asked {times} times in a row.</figcaption></figure>'
         f'<figure>{c.legend(["physical reads", "logical reads"])}{chart2}'
-        f'<figcaption>Reads per query. Logical stays flat; physical collapses.</figcaption>'
+        f'<figcaption>Reads per query. The number the engine asks for barely moves; the '
+        f'number that reaches the platter falls to zero. On run 1 the disk actually does '
+        f'<em>more</em> reads than were asked for, because the OS reads ahead in blocks '
+        f'larger than the request.</figcaption>'
         f"</figure></div>{table}"
     )
 
@@ -163,7 +171,7 @@ def build_language(warm):
         rows.append((pretty[k], s["n"], "%s ms" % c.fmt(s["p50"], 1), "%s ms" % c.fmt(s["p90"], 1),
                      "%s ms" % c.fmt(s["p99"], 0), c.fmt(logical, 0), c.fmt(physical, 1),
                      "%s KB" % c.fmt(bytes_ / 1024.0, 0),
-                     "%s%%" % c.fmt(100.0 * st.hit_rate(logical, physical), 1)))
+                     "%s%%" % c.fmt(100.0 * st.ram_share(logical, physical), 1)))
     cats = [pretty[k] for k in names]
     p50 = [st.percentile(walls([r for r in groups[k] if ok(r)]), 0.5) for k in names]
     p90 = [st.percentile(walls([r for r in groups[k] if ok(r)]), 0.9) for k in names]
@@ -189,7 +197,7 @@ def build_category(warm):
         items.append((k, s["p50"], CAT_NOTE.get(k, "")))
         rows.append((k, s["n"], "%s ms" % c.fmt(s["p50"], 1), "%s ms" % c.fmt(s["p90"], 1),
                      "%s ms" % c.fmt(s["max"], 0), c.fmt(logical, 0), c.fmt(physical, 1),
-                     "%s%%" % c.fmt(100.0 * st.hit_rate(logical, physical), 1),
+                     "%s%%" % c.fmt(100.0 * st.ram_share(logical, physical), 1),
                      c.fmt(sum(1 for r in g if r.get("hits", 0) == 0), 0)))
     return (
         c.bar_rows(items, " ms", c.SERIES[2])
@@ -253,3 +261,65 @@ def build_device(dev):
           'queries the whole corpus can be cached. That is why the warm numbers are as good '
           'as they are, and why they would not survive a corpus ten times larger.</p>'
     )
+
+
+def build_integrity(ft):
+    before = [r.get("standby_before", 0) / 1048576.0 for r in ft]
+    after = [r.get("standby_after", 0) / 1048576.0 for r in ft]
+    dropped = sum(1 for a in after if a < 500)
+    bs, as_ = st.summary(before), st.summary(after)
+    tiles = "".join([
+        c.tile("File cache at measurement", c.fmt(as_["p50"], 0), "MB",
+               "median, immediately after RAMMap -Et; peak %s MB" % c.fmt(as_["max"], 0)),
+        c.tile("Cache left by one query", c.fmt(max(0.0, bs["p50"]), 0), "MB",
+               "what the previous query had warmed before it was cleared again"),
+        c.tile("Readings verified cold", "%d/%d" % (dropped, len(ft)), "",
+               "file cache under 500 MB at the moment of measurement"),
+    ])
+    note = (
+        '<p>Every cold reading in this report is paired with the Windows standby-list '
+        'size taken immediately before and after the cache was emptied, so the claim '
+        '"this was cold" is measured rather than asserted. This check exists because an '
+        'earlier run of this report used RAMMap\'s <code>-Ew</code> flag, which empties '
+        'working sets and leaves the file cache untouched: every cold number it produced '
+        'was a warm one, and nothing in the output revealed it. <code>-Et</code> is the '
+        'flag that empties the standby list.</p>'
+    )
+    return f'<div class="tiles">{tiles}</div>{note}'
+
+
+def build_sweeps(first_sweep, warm_sweep):
+    rows = []
+    for name, data in (("first ask of each query", first_sweep), ("same queries, now cached", warm_sweep)):
+        if not data:
+            continue
+        good = [r for r in data if ok(r)]
+        s = st.summary(walls(good))
+        logical = reads(good, "io", "logical_ops")
+        physical = reads(good, "disk", "physical_ops")
+        rows.append((name, s["n"], "%s ms" % c.fmt(s["p50"], 1), "%s ms" % c.fmt(s["p90"], 1),
+                     "%s ms" % c.fmt(s["p99"], 0), "%s ms" % c.fmt(s["max"], 0),
+                     c.fmt(logical / max(1, len(good)), 0),
+                     c.fmt(physical / max(1, len(good)), 1),
+                     "%s%%" % c.fmt(100.0 * st.ram_share(logical, physical), 1)))
+    edges = [5, 10, 20, 50, 100, 250, 500, 1000, 2000]
+    labels = st.bucket_labels(edges, "")
+    series = []
+    if first_sweep:
+        series.append(("first ask", st.histogram(walls([r for r in first_sweep if ok(r)]), edges)))
+    if warm_sweep:
+        series.append(("cached", st.histogram(walls([r for r in warm_sweep if ok(r)]), edges)))
+    hist = c.grouped_bars(labels, series, " queries", width=760) if series else ""
+    return (
+        f'<figure>{c.legend([n for n, _ in series])}{hist}'
+        f'<figcaption>Latency in milliseconds across the full {len(warm_sweep or first_sweep)}-query '
+        f'set, asked once cold and once cached. Note the first-ask distribution has no left peak at all.'
+        f'</figcaption></figure>'
+        + c.table(["sweep", "queries", "p50", "p90", "p99", "worst", "logical reads/query",
+                   "disk reads/query", "cache hit"], rows,
+                  ["", "num", "num", "num", "num", "num", "num", "num", "num"])
+    )
+
+
+def runs_at(ft, i):
+    return [r["runs"][i] for r in ft if len(r["runs"]) > i and ok(r["runs"][i])]

@@ -1,0 +1,14 @@
+{
+  "disk": [
+    {"pattern": "random 4 KB reads, one outstanding", "iops": 165.41, "mib_s": 0.65, "note": "what a search does: each read depends on the last"},
+    {"pattern": "random 4 KB reads, 16 outstanding", "iops": 354.92, "mib_s": 1.39, "note": "queueing lets the drive reorder seeks"},
+    {"pattern": "sequential 1 MB reads", "iops": 182.83, "mib_s": 182.83, "note": "what ingest and index building do"}
+  ],
+  "memory": {"total_gb": 13.9, "free_gb": 11.9, "standby_bytes": 7417921536},
+  "stores": [
+    {"name": "sqlite catalog", "mb": 4613},
+    {"name": "tantivy index", "mb": 1668},
+    {"name": "packfiles", "mb": 1608},
+    {"name": "spelling fst", "mb": 28}
+  ]
+}

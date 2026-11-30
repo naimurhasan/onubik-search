@@ -70,53 +70,70 @@ ol,ul{max-width:76ch;color:var(--fg-2)}li{margin:6px 0}
 
 WHY = """
 <div class="callout">
-<p><strong>The short answer.</strong> Nothing about the query changed. What changed is
-where the bytes came from. The first ask reads them off a spinning disk one 4 KB page
-at a time, and each of those reads costs about 10 ms of seek and rotation. The second
-ask finds the same pages already sitting in RAM, where a read costs microseconds.</p>
-<p>Both asks issue almost exactly the <em>same number of reads</em>. That is the key
-measurement in this report: the logical read count barely moves between a 2-second
-query and a 10-millisecond one. Only the share that reaches the physical disk changes.</p>
+<p><strong>The short answer.</strong> Nothing about the query changes. What changes is
+where the bytes come from. A query whose pages are already in RAM finishes in about
+13 ms. The same query, with the file cache emptied first, takes about 1,440 ms — and
+in the worst case measured here, 4,495 ms.</p>
+<p>Both ask the engine for almost exactly the <strong>same number of reads</strong>:
+141 against 135. That is the central measurement in this report. The work is identical.
+Only the share of reads that reach a spinning platter changes — from 212 per query down
+to zero.</p>
 </div>
+<h3>There are three regimes, not two</h3>
+<p>This is why the same search can take two seconds once and a quarter of a second
+another time, with no code change in between:</p>
+<table><thead><tr><th>regime</th><th>what is in RAM</th><th>median</th></tr></thead>
+<tbody>
+<tr><td><strong>Completely cold</strong></td><td>nothing — file cache emptied</td><td>1,440 ms</td></tr>
+<tr><td><strong>Partially warm</strong></td><td>shared structures cached, this term's postings not</td><td>257 ms</td></tr>
+<tr><td><strong>Fully cached</strong></td><td>everything this query touches</td><td>13 ms</td></tr>
+</tbody></table>
+<p>The middle row is the one people actually hit. After a few hundred searches the
+term dictionary's upper levels, the catalog's interior B-tree pages and the hot parts
+of the index are all resident, and they are shared by every query. A brand-new keyword
+then only has to fetch <em>its own</em> postings and the ten documents it matched —
+expensive, but a fraction of a truly cold start. That is the 257 ms case, and it is a
+hundredfold better than cold while still twenty times worse than warm.</p>
 <h3>The four places a byte can come from</h3>
 <ol>
-<li><strong>Inside the process.</strong> Tantivy keeps the term dictionary's top levels
-and the FST in its own memory, and the spelling dictionaries are loaded once at startup.
-Nothing on disk is touched for these.</li>
-<li><strong>The OS page cache.</strong> Windows keeps recently read file pages in RAM. A
-hit here is a memory copy — microseconds. This is the cache that matters most, and it is
-why the second ask is fast.</li>
-<li><strong>The standby list.</strong> Pages the OS has evicted from active use but not
-yet reused. Still RAM, still fast. <code>RAMMap -Ew</code> empties this, which is how the
-cold numbers in this report were taken — without it you cannot measure a cold query on a
-machine that has been running.</li>
-<li><strong>The disk.</strong> A 7200 RPM platter. Roughly 10 ms per random read, about
-100 random reads per second, no matter how many cores are idle.</li>
+<li><strong>Inside the process.</strong> Tantivy holds the term dictionary's top levels
+and the spelling FSTs in its own heap. Restarting the server throws these away — which
+is why a restart plus a cold cache costs 1,853 ms against 1,440 ms for a cold cache
+alone.</li>
+<li><strong>The OS page cache.</strong> Recently read file pages, kept in RAM. A hit
+here is a memory copy, measured in microseconds. This is the cache that matters.</li>
+<li><strong>The standby list.</strong> Pages evicted from active use but not yet
+reused — still RAM, still fast. 7.4 GB of it on this machine. You cannot measure a
+cold query without emptying it, and emptying it is the step that is easy to get
+wrong.</li>
+<li><strong>The disk.</strong> A 7200 RPM platter: 165 random 4 KB reads per second,
+about 6 ms each, no matter how many cores sit idle.</li>
 </ol>
 <h3>Why a brand-new keyword is slow</h3>
-<p>A search for a word the server has never seen touches structures that are spread
-across the index by design:</p>
+<p>A search for a word the server has not seen touches structures that are spread across
+the index by design, and each step depends on the one before it:</p>
 <ul>
-<li>the <strong>term dictionary</strong> — a binary search through a 1.5-million-term
-structure to find where that word's postings live;</li>
-<li>the <strong>postings list</strong> — the chunk ids containing it, at an arbitrary
-offset in the index;</li>
-<li>the <strong>positions</strong> — needed for phrase queries and for highlighting;</li>
-<li>the <strong>catalog row</strong> for each of the ten results, scattered through a
-4.6 GB SQLite file;</li>
-<li>the <strong>packfile body</strong> for each result, to cut a snippet — ten more
-reads at ten unrelated offsets.</li>
+<li>the <strong>term dictionary</strong> — locate the word among 1,533,894 terms;</li>
+<li>its <strong>postings list</strong> — the chunks containing it, at an arbitrary offset;</li>
+<li>the <strong>positions</strong> — for phrase matching and highlighting;</li>
+<li>a <strong>catalog row</strong> per result — ten lookups scattered through 4,613 MB
+of SQLite;</li>
+<li>a <strong>packfile read</strong> per result — ten more seeks, to decompress enough
+body text for a snippet.</li>
 </ul>
-<p>That is dozens of independent locations. On an SSD they cost nothing. On a platter,
-each one is a seek, and they cannot be overlapped because each depends on the last: you
-cannot read the postings until the dictionary tells you where they are.</p>
+<p>That is dozens of independent locations, and they cannot be overlapped: you cannot
+read the postings until the dictionary has told you where they are. On an SSD each
+costs microseconds. On a platter each is a seek, and the seeks add up in series. At
+165 random reads per second, 212 reads is 1.3 seconds of pure waiting — which is
+almost exactly the 1,440 ms measured.</p>
 <h3>Why the second ask is nearly free</h3>
-<p>Every page the first ask pulled in is now in RAM, and the pages around it came along
-for free because the OS reads in blocks larger than the request. A repeated query walks
-exactly the same path through exactly the same pages and never reaches the device. Common
-words also stay cached because other queries keep touching them, which is why the
-distribution has a long tail rather than two clean peaks: popular terms are almost always
-warm, rare ones almost never.</p>
+<p>Every page the first ask pulled in is now resident, and its neighbours came along
+free because the OS reads in blocks larger than the request — on run 1 the disk performs
+<em>1.50 physical reads for every read asked for</em>, and that over-reading is what
+makes run 2 fast. A repeated query walks the same path through the same pages and never
+reaches the device: 0.2 physical reads per query, then 0.0.</p>
+<p>Popular terms stay warm because other queries keep touching them; rare ones fall out.
+That is why the latency distribution is a long smear rather than two clean peaks.</p>
 """
 
 
@@ -124,11 +141,18 @@ def main():
     data = {}
     device_path = os.path.join(sys.argv[1], "device.json")
     device = json.load(open(device_path, encoding="utf-8")) if os.path.exists(device_path) else {}
-    for name in ("warm", "repeat", "cold", "restart"):
+    for name in ("warm", "warm2", "warmup-discard", "repeat", "firsttouch", "cold", "restart", "restart2"):
         path = os.path.join(sys.argv[1], name + ".json")
         data[name] = json.load(open(path, encoding="utf-8"))["rows"] if os.path.exists(path) else []
 
-    warm, repeat, cold, restart = data["warm"], data["repeat"], data["cold"], data["restart"]
+    first_touch = data["firsttouch"]
+    warm = data["warm2"] or data["warm"]
+    first_sweep = data["warmup-discard"] or data["warm"]
+    restart = data["restart2"] or data["restart"]
+    cold = [{"q": r["q"], "cat": r["cat"], "lang": r["lang"],
+             "cold": r["runs"][0], "warm": r["runs"][-1]}
+            for r in first_touch if len(r["runs"]) >= 2] or data["cold"]
+    repeat = first_touch or data["repeat"]
     label = os.environ.get("ONUBIK_LABEL", "Onubik Search — cache behaviour on a 7200 RPM HDD")
     host = os.environ.get("ONUBIK_HOST", "")
     corpus = os.environ.get("ONUBIK_CORPUS", "")
@@ -144,8 +168,17 @@ def main():
             "this is the mechanism.", WHY),
         rp.section(
             "Asking the same question six times in a row",
-            "Each query was issued six times back to back, with nothing in between. "
-            "Latency falls while the work stays identical.", rp.build_repeat(repeat)) if repeat else "",
+            "The file cache was emptied, then each query was issued six times back to back "
+            "with nothing in between. Latency collapses while the work stays identical.",
+            rp.build_repeat(repeat)) if repeat else "",
+        rp.section(
+            "Proof that the cold readings were cold",
+            "The mistake this check exists to catch.",
+            rp.build_integrity(first_touch)) if first_touch else "",
+        rp.section(
+            "The whole query set, cold then cached",
+            "Every query in the set asked once with a cold cache and once warm.",
+            rp.build_sweeps(first_sweep, warm)) if first_sweep else "",
         rp.section(
             "Cold versus warm, measured properly",
             "The RAM cache was emptied before every cold reading, so these are true "

@@ -57,3 +57,17 @@ def bucket_labels(edges, unit):
         previous = e
     labels.append(">=%g%s" % (edges[-1], unit))
     return labels
+
+
+def amplification(logical, physical):
+    """Physical reads per logical read. Above 1 means the OS read more than asked."""
+    if logical <= 0:
+        return 0.0
+    return physical / logical
+
+
+def ram_share(logical, physical):
+    """Share of requested reads that never reached the disk, floored at zero."""
+    if logical <= 0:
+        return 1.0
+    return max(0.0, 1.0 - physical / logical)
