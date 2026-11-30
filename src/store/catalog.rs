@@ -67,7 +67,8 @@ impl Catalog {
 
     pub fn build_indexes(&self) -> Result<()> {
         self.conn.execute_batch(
-            "CREATE INDEX IF NOT EXISTS link_dst_key        ON link(dst_key);
+            "CREATE UNIQUE INDEX IF NOT EXISTS document_pk   ON document(doc_id);
+             CREATE INDEX IF NOT EXISTS link_dst_key        ON link(dst_key);
              CREATE INDEX IF NOT EXISTS link_dst_doc        ON link(dst_doc_id);
              CREATE INDEX IF NOT EXISTS document_canonical  ON document(canonical_uri);
              CREATE INDEX IF NOT EXISTS document_uri_key    ON document(uri_key);

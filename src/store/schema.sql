@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS source (
 );
 
 CREATE TABLE IF NOT EXISTS document (
-  doc_id        BLOB    PRIMARY KEY,
+  doc_id        BLOB    NOT NULL,
   source_id     INTEGER NOT NULL REFERENCES source(source_id),
   uri           TEXT    NOT NULL,
   canonical_uri TEXT    NOT NULL,
@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS document (
 
 CREATE TABLE IF NOT EXISTS chunk (
   chunk_id     INTEGER PRIMARY KEY,
-  doc_id       BLOB    NOT NULL REFERENCES document(doc_id),
+  doc_id       BLOB    NOT NULL,
   ord          INTEGER NOT NULL,
   heading_path TEXT    NOT NULL DEFAULT '',
   anchor       TEXT    NOT NULL DEFAULT '',
@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS chunk (
 
 
 CREATE TABLE IF NOT EXISTS link (
-  src_doc_id  BLOB NOT NULL REFERENCES document(doc_id),
+  src_doc_id  BLOB NOT NULL,
   dst_key     TEXT NOT NULL,
   dst_doc_id  BLOB,
   anchor_text TEXT NOT NULL DEFAULT ''
