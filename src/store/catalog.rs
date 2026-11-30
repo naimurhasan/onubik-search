@@ -58,6 +58,12 @@ pub struct ChunkRow {
     pub token_count: u32,
 }
 
+#[derive(Debug, Default, Clone, Copy)]
+pub struct LinkCompaction {
+    pub before: i64,
+    pub kept: i64,
+}
+
 pub struct Catalog {
     conn: Connection,
 }
@@ -80,7 +86,11 @@ impl Catalog {
     }
 
     pub fn build_indexes(&self) -> Result<()> {
+        let compacted = self.links_compacted()?;
         for (name, create) in SECONDARY_INDEXES {
+            if compacted && *name == "link_dst_key" {
+                continue;
+            }
             self.conn.execute_batch(create).with_context(|| format!("creating {name}"))?;
         }
         Ok(())
@@ -223,7 +233,52 @@ impl Catalog {
         Ok(())
     }
 
+    pub fn links_compacted(&self) -> Result<bool> {
+        Ok(!has_column(&self.conn, "link", "dst_key")?)
+    }
+
+    pub fn compact_links(&self) -> Result<LinkCompaction> {
+        if self.links_compacted()? {
+            return Ok(LinkCompaction::default());
+        }
+        let before = self.link_count()?;
+        self.conn.execute_batch(
+            "DROP INDEX IF EXISTS link_dst_key;
+             DROP INDEX IF EXISTS link_dst_doc;
+
+             CREATE TABLE link_slim (
+               src_doc_id BLOB NOT NULL,
+               dst_doc_id BLOB NOT NULL
+             );
+
+             INSERT INTO link_slim (src_doc_id, dst_doc_id)
+                  SELECT src_doc_id, dst_doc_id FROM link WHERE dst_doc_id IS NOT NULL;
+
+             DROP TABLE link;
+             ALTER TABLE link_slim RENAME TO link;",
+        )?;
+        let kept = self.link_count()?;
+        Ok(LinkCompaction { before, kept })
+    }
+
+    pub fn link_count(&self) -> Result<i64> {
+        Ok(self
+            .conn
+            .query_row("SELECT COUNT(*) FROM link", [], |r| r.get(0))?)
+    }
+
+    pub fn vacuum(&self) -> Result<()> {
+        self.conn.execute_batch("PRAGMA temp_store = FILE;")?;
+        self.conn
+            .execute_batch("VACUUM;")
+            .context("vacuuming the catalog")?;
+        Ok(())
+    }
+
     pub fn resolve_links(&self) -> Result<usize> {
+        if self.links_compacted()? {
+            anyhow::bail!("links are already compacted; dst_key is gone and cannot be re-resolved");
+        }
         self.build_indexes()?;
         self.conn.execute_batch(
             "UPDATE link SET dst_doc_id = d.doc_id
@@ -484,6 +539,18 @@ fn next_chunk_group(
     Ok(Some((id, group)))
 }
 
+fn has_column(conn: &Connection, table: &str, column: &str) -> Result<bool> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table});"))?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let name: String = row.get(1)?;
+        if name == column {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 fn chunk_doc_id(r: &rusqlite::Row) -> Result<DocId> {
     let raw: Vec<u8> = r.get(1)?;
     <Vec<u8> as TryInto<DocId>>::try_into(raw)
@@ -592,6 +659,48 @@ mod tests {
             assert_eq!(ords, &direct, "chunks differ for {}", crate::types::doc_id_hex(id));
         }
         assert_eq!(streamed.len(), docs.len());
+    }
+
+    fn linking(n: u8, to: &[&str]) -> Doc {
+        let mut d = doc(n, 1);
+        d.links = to
+            .iter()
+            .map(|k| crate::types::Link { dst_key: (*k).into(), anchor: format!("a{n}") })
+            .collect();
+        d
+    }
+
+    #[test]
+    fn compaction_keeps_resolved_links_and_drops_dangling_ones() {
+        let dir = scratch("compact");
+        let catalog = seeded(&dir, &[linking(1, &["k2", "k9"]), linking(2, &["k1"])]);
+        catalog.resolve_links().unwrap();
+        let ranks: Vec<f64> = catalog
+            .conn
+            .prepare("SELECT static_rank FROM document ORDER BY rowid")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+
+        let c = catalog.compact_links().unwrap();
+        assert_eq!((c.before, c.kept), (3, 2));
+        assert!(catalog.links_compacted().unwrap());
+        catalog.build_indexes().unwrap();
+
+        let after: Vec<f64> = catalog
+            .conn
+            .prepare("SELECT static_rank FROM document ORDER BY rowid")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert_eq!(ranks, after);
+        assert_eq!(ranks, vec![1.0, 1.0]);
+        assert!(catalog.resolve_links().is_err());
+        assert_eq!(catalog.compact_links().unwrap().kept, 0);
     }
 
     #[test]

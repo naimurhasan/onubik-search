@@ -54,6 +54,24 @@ fn main() -> Result<()> {
             let resolved = catalog.resolve_links()?;
             println!("finalised catalog · {resolved} internal links resolved");
         }
+        Command::Compact { skip_vacuum } => {
+            let catalog = store::catalog::Catalog::open(&paths)?;
+            let before = std::fs::metadata(paths.catalog())?.len();
+            tracing::info!("compacting the link table");
+            let c = catalog.compact_links()?;
+            if !skip_vacuum {
+                tracing::info!("vacuuming");
+                catalog.vacuum()?;
+            }
+            let after = std::fs::metadata(paths.catalog())?.len();
+            println!(
+                "compacted links · {} rows -> {} resolved · catalog {:.1} GB -> {:.1} GB",
+                c.before,
+                c.kept,
+                before as f64 / 1_073_741_824.0,
+                after as f64 / 1_073_741_824.0
+            );
+        }
         Command::Build => {
             let stats = index::builder::build(&paths)?;
             println!(

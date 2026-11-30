@@ -21,6 +21,10 @@ pub enum Command {
         limit: Option<u64>,
     },
     Finalize,
+    Compact {
+        #[arg(long)]
+        skip_vacuum: bool,
+    },
     Build,
     Search {
         query: Vec<String>,
