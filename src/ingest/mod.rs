@@ -21,6 +21,8 @@ use crate::types::{doc_id, Doc};
 use crate::wikitext::{title_to_key, to_markdown};
 
 const BATCH: usize = 5000;
+const COMPRESSED_BUF: usize = 32 << 20;
+const DECODED_BUF: usize = 8 << 20;
 const MIN_BODY_BYTES: usize = 200;
 
 pub struct IngestStats {
@@ -103,7 +105,8 @@ pub fn wikipedia_dump(paths: &Paths, dump: &Path, limit: Option<u64>) -> Result<
     let mut last_id = resume_from;
 
     let file = File::open(dump)?;
-    let reader = BufReader::with_capacity(1 << 20, MultiBzDecoder::new(file));
+    let compressed = BufReader::with_capacity(COMPRESSED_BUF, file);
+    let reader = BufReader::with_capacity(DECODED_BUF, MultiBzDecoder::new(compressed));
 
     catalog.begin()?;
     wikipedia::for_each_page(reader, |page| {
