@@ -45,6 +45,15 @@ fn main() -> Result<()> {
             }
             println!("  {:<10} {:>8.2} s accounted, rest is XML + I/O", "total", total as f64 / 1_000_000.0);
         }
+        Command::Finalize => {
+            let catalog = store::catalog::Catalog::open(&paths)?;
+            catalog.tune_for_bulk()?;
+            tracing::info!("building indexes");
+            catalog.build_indexes()?;
+            tracing::info!("resolving links");
+            let resolved = catalog.resolve_links()?;
+            println!("finalised catalog · {resolved} internal links resolved");
+        }
         Command::Build => {
             let stats = index::builder::build(&paths)?;
             println!(

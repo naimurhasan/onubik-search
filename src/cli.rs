@@ -20,6 +20,7 @@ pub enum Command {
         #[arg(long)]
         limit: Option<u64>,
     },
+    Finalize,
     Build,
     Search {
         query: Vec<String>,
