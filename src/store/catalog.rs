@@ -58,6 +58,7 @@ impl Catalog {
     pub fn tune_for_bulk(&self) -> Result<()> {
         self.conn.execute_batch(
             "PRAGMA synchronous = OFF;
+             PRAGMA foreign_keys = OFF;
              PRAGMA cache_size = -1500000;
              PRAGMA temp_store = MEMORY;",
         )?;
