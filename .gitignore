@@ -1,2 +1,5 @@
 /target
 /data
+*.noindex
+__pycache__/
+*.pyc
