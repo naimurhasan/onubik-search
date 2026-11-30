@@ -38,6 +38,7 @@ pub fn simhash(text: &str) -> u64 {
     out
 }
 
+#[cfg(test)]
 pub fn distance(a: u64, b: u64) -> u32 {
     (a ^ b).count_ones()
 }

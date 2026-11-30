@@ -64,12 +64,41 @@ impl Catalog {
         Ok(())
     }
 
-    pub fn build_link_indexes(&self) -> Result<()> {
+    pub fn build_indexes(&self) -> Result<()> {
         self.conn.execute_batch(
-            "CREATE INDEX IF NOT EXISTS link_dst_key ON link(dst_key);
-             CREATE INDEX IF NOT EXISTS link_dst_doc ON link(dst_doc_id);",
+            "CREATE INDEX IF NOT EXISTS link_dst_key        ON link(dst_key);
+             CREATE INDEX IF NOT EXISTS link_dst_doc        ON link(dst_doc_id);
+             CREATE INDEX IF NOT EXISTS document_canonical  ON document(canonical_uri);
+             CREATE INDEX IF NOT EXISTS document_uri_key    ON document(uri_key);
+             CREATE INDEX IF NOT EXISTS document_content    ON document(content_hash);
+             CREATE INDEX IF NOT EXISTS document_simhash    ON document(simhash);
+             CREATE UNIQUE INDEX IF NOT EXISTS chunk_doc_ord ON chunk(doc_id, ord);
+             CREATE INDEX IF NOT EXISTS chunk_doc           ON chunk(doc_id);",
         )?;
         Ok(())
+    }
+
+    pub fn load_seen(&self) -> Result<crate::ingest::dedup::Seen> {
+        let n: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM document", [], |r| r.get(0))?;
+        let mut seen = crate::ingest::dedup::Seen::with_capacity(n.max(0) as usize);
+        let mut stmt = self
+            .conn
+            .prepare("SELECT content_hash, simhash, doc_id FROM document WHERE dupe_of IS NULL")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let hash: Vec<u8> = row.get(0)?;
+            let fingerprint: i64 = row.get(1)?;
+            let id: Vec<u8> = row.get(2)?;
+            if let (Ok(h), Ok(d)) = (
+                <Vec<u8> as TryInto<[u8; 32]>>::try_into(hash),
+                <Vec<u8> as TryInto<DocId>>::try_into(id),
+            ) {
+                seen.remember(h, fingerprint as u64, d);
+            }
+        }
+        Ok(seen)
     }
 
     pub fn open_readonly(paths: &Paths) -> Result<Self> {
@@ -113,40 +142,6 @@ impl Catalog {
         Ok(())
     }
 
-    pub fn content_seen(&self, hash: &[u8; 32]) -> Result<Option<DocId>> {
-        let mut stmt = self
-            .conn
-            .prepare_cached("SELECT doc_id FROM document WHERE content_hash = ?1 LIMIT 1")?;
-        let row: Option<Vec<u8>> = stmt
-            .query_row(params![&hash[..]], |r| r.get(0))
-            .optional()?;
-        Ok(row.and_then(|v| v.try_into().ok()))
-    }
-
-    pub fn near_duplicate_of(&self, fingerprint: u64, exclude: &DocId) -> Result<Option<DocId>> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT doc_id, simhash FROM document
-             WHERE simhash = ?1 AND dupe_of IS NULL LIMIT 4",
-        )?;
-        let rows = stmt.query_map(params![fingerprint as i64], |r| {
-            let raw: Vec<u8> = r.get(0)?;
-            let other: i64 = r.get(1)?;
-            Ok((raw, other as u64))
-        })?;
-        for row in rows {
-            let (raw, other) = row?;
-            if crate::simhash::distance(fingerprint, other) > 0 {
-                continue;
-            }
-            if let Ok(id) = <Vec<u8> as TryInto<DocId>>::try_into(raw) {
-                if &id != exclude {
-                    return Ok(Some(id));
-                }
-            }
-        }
-        Ok(None)
-    }
-
     pub fn insert_doc(
         &self,
         source_id: i64,
@@ -186,7 +181,7 @@ impl Catalog {
             return Ok(());
         }
         let mut chunk_stmt = self.conn.prepare_cached(
-            "INSERT OR REPLACE INTO chunk
+            "INSERT INTO chunk
              (doc_id, ord, heading_path, anchor, start_byte, end_byte, lang, token_count)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
         )?;
@@ -212,7 +207,7 @@ impl Catalog {
     }
 
     pub fn resolve_links(&self) -> Result<usize> {
-        self.build_link_indexes()?;
+        self.build_indexes()?;
         self.conn.execute_batch(
             "UPDATE link SET dst_doc_id = d.doc_id
                  FROM document d

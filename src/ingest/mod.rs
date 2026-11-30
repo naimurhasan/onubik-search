@@ -1,3 +1,4 @@
+pub mod dedup;
 pub mod entity;
 pub mod prepare;
 pub mod source;
@@ -111,6 +112,9 @@ pub fn wikipedia_dump(paths: &Paths, dump: &Path, limit: Option<u64>) -> Result<
         .min(MAX_WORKERS);
     tracing::info!("preparing documents on {threads} worker threads");
 
+    let mut seen = timed!(timers.catalog, catalog.load_seen()?);
+    tracing::info!("loaded {} known documents for duplicate detection", seen.len());
+
     let mut pending: Vec<wikipedia::Page> = Vec::with_capacity(PAR_BATCH);
     catalog.begin()?;
 
@@ -118,6 +122,7 @@ pub fn wikipedia_dump(paths: &Paths, dump: &Path, limit: Option<u64>) -> Result<
                      stats: &mut IngestStats,
                      timers: &mut Timers,
                      writer: &mut PackWriter,
+                     seen: &mut dedup::Seen,
                      in_batch: &mut usize,
                      last_id: i64|
      -> Result<()> {
@@ -144,19 +149,11 @@ pub fn wikipedia_dump(paths: &Paths, dump: &Path, limit: Option<u64>) -> Result<
                 }
             };
 
-            let dupe_of = timed!(
-                timers.catalog,
-                catalog.content_seen(&doc.content_hash)?.filter(|d| d != &doc.id)
-            );
-            let dupe_of = match dupe_of {
-                Some(d) => Some(d),
-                None if doc.simhash != 0 => {
-                    timed!(timers.catalog, catalog.near_duplicate_of(doc.simhash, &doc.id)?)
-                }
-                None => None,
-            };
+            let dupe_of = seen.duplicate_of(&doc.content_hash, doc.simhash, &doc.id);
             if dupe_of.is_some() {
                 stats.skipped_dupe += 1;
+            } else {
+                seen.remember(doc.content_hash, doc.simhash, doc.id);
             }
 
             let loc = timed!(timers.compress, writer.append_compressed(&doc.compressed)?);
@@ -210,6 +207,7 @@ pub fn wikipedia_dump(paths: &Paths, dump: &Path, limit: Option<u64>) -> Result<
                 &mut stats,
                 &mut timers,
                 &mut writer,
+                &mut seen,
                 &mut in_batch,
                 last_id,
             )?;
@@ -221,6 +219,7 @@ pub fn wikipedia_dump(paths: &Paths, dump: &Path, limit: Option<u64>) -> Result<
         &mut stats,
         &mut timers,
         &mut writer,
+        &mut seen,
         &mut in_batch,
         last_id,
     )?;
@@ -228,6 +227,8 @@ pub fn wikipedia_dump(paths: &Paths, dump: &Path, limit: Option<u64>) -> Result<
     writer.flush()?;
     catalog.set_checkpoint(source_id, &part, last_id)?;
     catalog.commit()?;
+    tracing::info!("building indexes");
+    catalog.build_indexes()?;
     tracing::info!("resolving links");
     let resolved = catalog.resolve_links()?;
     tracing::info!("resolved {resolved} internal links");

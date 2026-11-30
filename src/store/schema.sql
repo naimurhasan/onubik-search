@@ -38,10 +38,6 @@ CREATE TABLE IF NOT EXISTS document (
   anchor_in     TEXT    NOT NULL DEFAULT ''
 );
 
-CREATE INDEX IF NOT EXISTS document_canonical ON document(canonical_uri);
-CREATE INDEX IF NOT EXISTS document_uri_key   ON document(uri_key);
-CREATE INDEX IF NOT EXISTS document_content   ON document(content_hash);
-CREATE INDEX IF NOT EXISTS document_simhash   ON document(simhash);
 
 CREATE TABLE IF NOT EXISTS chunk (
   chunk_id     INTEGER PRIMARY KEY,
@@ -52,11 +48,9 @@ CREATE TABLE IF NOT EXISTS chunk (
   start_byte   INTEGER NOT NULL,
   end_byte     INTEGER NOT NULL,
   lang         TEXT    NOT NULL,
-  token_count  INTEGER NOT NULL,
-  UNIQUE(doc_id, ord)
+  token_count  INTEGER NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS chunk_doc ON chunk(doc_id);
 
 CREATE TABLE IF NOT EXISTS link (
   src_doc_id  BLOB NOT NULL REFERENCES document(doc_id),
