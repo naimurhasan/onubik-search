@@ -130,7 +130,7 @@ impl Engine {
         stages.push(("rerank".into(), t.elapsed().as_micros() as u64));
 
         let t = Instant::now();
-        let hits = self.present(&ranked, &active)?;
+        let hits = self.present(&ranked, &active, &mut stages)?;
         stages.push(("snippet".into(), t.elapsed().as_micros() as u64));
 
         Ok(Results {
@@ -348,23 +348,41 @@ impl Engine {
         Ok(pool)
     }
 
-    fn present(&self, ranked: &[Candidate], q: &ParsedQuery) -> Result<Vec<Hit>> {
+    fn present(
+        &self,
+        ranked: &[Candidate],
+        q: &ParsedQuery,
+        stages: &mut Vec<(String, u64)>,
+    ) -> Result<Vec<Hit>> {
+        let t_open = Instant::now();
         let catalog = self.catalog()?;
+        let open_us = t_open.elapsed().as_micros() as u64;
+        let mut lookup_us = 0u64;
+        let mut unpack_us = 0u64;
+        let mut build_us = 0u64;
         let wanted = crate::highlight::wanted_from(
             q.all_units().iter().map(|u| u.stem.clone()).collect::<Vec<_>>(),
         );
         let mut out = Vec::with_capacity(ranked.len());
         for c in ranked {
-            let Some((chunk, doc)) = catalog.chunk(c.chunk_id)? else {
+            let t = Instant::now();
+            let row = catalog.chunk(c.chunk_id)?;
+            lookup_us += t.elapsed().as_micros() as u64;
+            let Some((chunk, doc)) = row else {
                 continue;
             };
-            let snippet = match self.packs.read(doc.location) {
+            let t = Instant::now();
+            let body = self.packs.read(doc.location);
+            unpack_us += t.elapsed().as_micros() as u64;
+            let t = Instant::now();
+            let snippet = match body {
                 Ok(body) => match body.get(chunk.start_byte..chunk.end_byte) {
                     Some(text) => crate::highlight::snippet(text, &wanted, SNIPPET_CHARS),
                     None => String::new(),
                 },
                 Err(_) => String::new(),
             };
+            build_us += t.elapsed().as_micros() as u64;
             out.push(Hit {
                 doc_id: doc_id_hex(&doc.doc_id),
                 title: doc.title,
@@ -376,6 +394,10 @@ impl Engine {
                 lang: chunk.lang,
             });
         }
+        stages.push(("  sql_open".into(), open_us));
+        stages.push(("  sql_rows".into(), lookup_us));
+        stages.push(("  unpack".into(), unpack_us));
+        stages.push(("  highlight".into(), build_us));
         Ok(out)
     }
 }
