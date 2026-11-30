@@ -1,4 +1,5 @@
 pub mod entity;
+pub mod prepare;
 pub mod source;
 pub mod wikipedia;
 
@@ -10,20 +11,16 @@ use std::time::Instant;
 use anyhow::Result;
 use bzip2::read::MultiBzDecoder;
 
-use crate::chunker::chunk;
 use crate::config::Paths;
-use crate::simhash::simhash;
 use crate::store::catalog::{now, Catalog};
-use crate::store::pack::PackWriter;
-use crate::text::normalize::normalize;
-use crate::text::script::is_bengali;
-use crate::types::{doc_id, Doc};
-use crate::wikitext::{title_to_key, to_markdown};
+use crate::store::pack::{self, PackWriter};
+use crate::types::Doc;
 
 const BATCH: usize = 5000;
 const COMPRESSED_BUF: usize = 32 << 20;
+const PAR_BATCH: usize = 256;
+const MAX_WORKERS: usize = 8;
 const DECODED_BUF: usize = 8 << 20;
-const MIN_BODY_BYTES: usize = 200;
 
 pub struct IngestStats {
     pub seen: u64,
@@ -108,107 +105,88 @@ pub fn wikipedia_dump(paths: &Paths, dump: &Path, limit: Option<u64>) -> Result<
     let compressed = BufReader::with_capacity(COMPRESSED_BUF, file);
     let reader = BufReader::with_capacity(DECODED_BUF, MultiBzDecoder::new(compressed));
 
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .min(MAX_WORKERS);
+    tracing::info!("preparing documents on {threads} worker threads");
+
+    let mut pending: Vec<wikipedia::Page> = Vec::with_capacity(PAR_BATCH);
     catalog.begin()?;
-    wikipedia::for_each_page(reader, |page| {
-        if !page.is_article() || page.id <= resume_from {
-            return Ok(true);
-        }
-        stats.seen += 1;
-        last_id = page.id;
 
-        let parsed = timed!(
-            timers.markdown,
-            std::panic::catch_unwind(|| {
-                let (markdown, links) = to_markdown(&page.wikitext);
-                (normalize(&markdown), links)
-            })
-        );
-        let (body, links) = match parsed {
-            Ok(v) => v,
-            Err(_) => {
-                tracing::warn!("skipping page {} ({}): parser panic", page.id, page.title);
-                stats.skipped_broken += 1;
-                return Ok(true);
-            }
-        };
-        if body.len() < MIN_BODY_BYTES {
-            stats.skipped_short += 1;
-            return Ok(true);
+    let flush = |pending: &mut Vec<wikipedia::Page>,
+                     stats: &mut IngestStats,
+                     timers: &mut Timers,
+                     writer: &mut PackWriter,
+                     in_batch: &mut usize,
+                     last_id: i64|
+     -> Result<()> {
+        if pending.is_empty() {
+            return Ok(());
         }
-
-        let uri_key = title_to_key(&page.title);
-        let canonical_uri = source::canonical_uri(&url_template, &uri_key);
-        let id = doc_id(&canonical_uri);
-        let content_hash = timed!(timers.hash, *blake3::hash(body.as_bytes()).as_bytes());
-        let dupe_of = timed!(
-            timers.catalog,
-            catalog.content_seen(&content_hash)?.filter(|d| d != &id)
-        );
-        if dupe_of.is_some() {
-            stats.skipped_dupe += 1;
-        }
-
-        let shaped = timed!(
+        let prepared = timed!(
             timers.chunk,
-            std::panic::catch_unwind(|| {
-                if dupe_of.is_some() {
-                    (Vec::new(), 0)
-                } else {
-                    (chunk(&body), simhash(&body))
+            prepare::prepare_all(pending, &url_template, pack::LEVEL, threads)
+        );
+        pending.clear();
+
+        for outcome in prepared {
+            let doc = match outcome {
+                prepare::Outcome::Ready(d) => d,
+                prepare::Outcome::TooShort => {
+                    stats.skipped_short += 1;
+                    continue;
                 }
-            })
-        );
-        let (chunks, fingerprint) = match shaped {
-            Ok(v) => v,
-            Err(_) => {
-                tracing::warn!("skipping page {} ({}): chunker panic", page.id, page.title);
-                stats.skipped_broken += 1;
-                return Ok(true);
+                prepare::Outcome::Broken(id, title) => {
+                    tracing::warn!("skipping page {id} ({title}): parser panic");
+                    stats.skipped_broken += 1;
+                    continue;
+                }
+            };
+
+            let dupe_of = timed!(
+                timers.catalog,
+                catalog.content_seen(&doc.content_hash)?.filter(|d| d != &doc.id)
+            );
+            let dupe_of = match dupe_of {
+                Some(d) => Some(d),
+                None if doc.simhash != 0 => {
+                    timed!(timers.catalog, catalog.near_duplicate_of(doc.simhash, &doc.id)?)
+                }
+                None => None,
+            };
+            if dupe_of.is_some() {
+                stats.skipped_dupe += 1;
             }
-        };
-        if dupe_of.is_none() && chunks.is_empty() {
-            stats.skipped_short += 1;
-            return Ok(true);
+
+            let loc = timed!(timers.compress, writer.append_compressed(&doc.compressed)?);
+            let record = Doc {
+                id: doc.id,
+                uri: doc.canonical_uri.clone(),
+                canonical_uri: doc.canonical_uri,
+                uri_key: doc.uri_key,
+                title: doc.title,
+                lang: doc.lang,
+                simhash: doc.simhash,
+                content_hash: doc.content_hash,
+                links: doc.links,
+                chunks: if dupe_of.is_some() { Vec::new() } else { doc.chunks },
+                body: doc.body,
+            };
+            timed!(
+                timers.catalog,
+                catalog.insert_doc(source_id, &record, loc, snapshot_at, dupe_of)?
+            );
+            stats.stored += 1;
+            *in_batch += 1;
         }
 
-        let dupe_of = match dupe_of {
-            Some(d) => Some(d),
-            None if fingerprint != 0 => {
-                timed!(timers.catalog, catalog.near_duplicate_of(fingerprint, &id)?)
-            }
-            None => None,
-        };
-        if dupe_of.is_some() && chunks.is_empty() {
-            stats.skipped_dupe += 1;
-        }
-
-        let doc = Doc {
-            id,
-            uri: canonical_uri.clone(),
-            canonical_uri,
-            uri_key,
-            title: normalize(&page.title),
-            lang: if is_bengali(&body) { "bn" } else { "en" }.to_string(),
-            simhash: fingerprint,
-            content_hash,
-            links,
-            chunks,
-            body,
-        };
-        let loc = timed!(timers.compress, writer.append(doc.body.as_bytes())?);
-        timed!(
-            timers.catalog,
-            catalog.insert_doc(source_id, &doc, loc, snapshot_at, dupe_of)?
-        );
-        stats.stored += 1;
-        in_batch += 1;
-
-        if in_batch >= BATCH {
+        if *in_batch >= BATCH {
             writer.flush()?;
             catalog.set_checkpoint(source_id, &part, last_id)?;
             catalog.commit()?;
             catalog.begin()?;
-            in_batch = 0;
+            *in_batch = 0;
             tracing::info!(
                 "stored {} documents ({} seen, {:.0} docs/s)",
                 stats.stored,
@@ -216,8 +194,36 @@ pub fn wikipedia_dump(paths: &Paths, dump: &Path, limit: Option<u64>) -> Result<
                 stats.stored as f64 / started.elapsed().as_secs_f64().max(0.001)
             );
         }
+        Ok(())
+    };
+
+    wikipedia::for_each_page(reader, |page| {
+        if !page.is_article() || page.id <= resume_from {
+            return Ok(true);
+        }
+        stats.seen += 1;
+        last_id = page.id;
+        pending.push(page);
+        if pending.len() >= PAR_BATCH {
+            flush(
+                &mut pending,
+                &mut stats,
+                &mut timers,
+                &mut writer,
+                &mut in_batch,
+                last_id,
+            )?;
+        }
         Ok(limit.map(|l| stats.stored < l).unwrap_or(true))
     })?;
+    flush(
+        &mut pending,
+        &mut stats,
+        &mut timers,
+        &mut writer,
+        &mut in_batch,
+        last_id,
+    )?;
 
     writer.flush()?;
     catalog.set_checkpoint(source_id, &part, last_id)?;

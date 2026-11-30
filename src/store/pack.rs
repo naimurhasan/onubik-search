@@ -7,7 +7,7 @@ use anyhow::Result;
 use crate::config::Paths;
 
 const SEAL_AT: u64 = 1 << 30;
-const LEVEL: i32 = 6;
+pub const LEVEL: i32 = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Location {
@@ -42,12 +42,17 @@ impl PackWriter {
         }
     }
 
+    #[cfg(test)]
     pub fn append(&mut self, body: &[u8]) -> Result<Location> {
+        let compressed = zstd::encode_all(body, LEVEL)?;
+        self.append_compressed(&compressed)
+    }
+
+    pub fn append_compressed(&mut self, compressed: &[u8]) -> Result<Location> {
         if self.offset >= SEAL_AT {
             self.roll()?;
         }
-        let compressed = zstd::encode_all(body, LEVEL)?;
-        self.file.write_all(&compressed)?;
+        self.file.write_all(compressed)?;
         let loc = Location {
             pack_id: self.pack_id,
             offset: self.offset,
