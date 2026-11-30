@@ -1,20 +1,16 @@
-use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::{Context, Result};
 use tantivy::{doc, Index, IndexWriter};
 
 use crate::config::Paths;
-use crate::index::schema;
+use crate::index::{dictionary, schema};
 use crate::store::catalog::Catalog;
 use crate::store::pack::PackReader;
-use crate::text::phonetic::{bengali_key, latin_key};
-use crate::text::script::{is_bengali, Script};
-use crate::text::segment::terms;
 
 const HEAP: usize = 220_000_000;
 const THREADS: usize = 2;
-const MIN_DF: u32 = 2;
+const MIN_DF: u64 = 2;
 
 pub struct BuildStats {
     pub gen: u32,
@@ -39,7 +35,6 @@ pub fn build(paths: &Paths) -> Result<BuildStats> {
 
     let catalog = Catalog::open(paths)?;
     let packs = PackReader::new(paths);
-    let mut df: HashMap<String, u32> = HashMap::new();
     let mut chunks_added = 0u64;
     let mut docs_added = 0u64;
 
@@ -52,7 +47,6 @@ pub fn build(paths: &Paths) -> Result<BuildStats> {
             }
         };
         let doc_id64 = u64::from_le_bytes(docrow.doc_id[..8].try_into().unwrap());
-        let mut seen: HashMap<String, ()> = HashMap::new();
         for c in &chunkrows {
             let text = match body.get(c.start_byte..c.end_byte) {
                 Some(t) => t,
@@ -71,15 +65,6 @@ pub fn build(paths: &Paths) -> Result<BuildStats> {
                 f.lang => c.lang.clone(),
             ))?;
             chunks_added += 1;
-            for t in terms(text, true) {
-                seen.entry(t).or_default();
-            }
-        }
-        for t in terms(&docrow.title, true) {
-            seen.entry(t).or_default();
-        }
-        for t in seen.into_keys() {
-            *df.entry(t).or_insert(0) += 1;
         }
         docs_added += 1;
         if docs_added % 5000 == 0 {
@@ -93,7 +78,8 @@ pub fn build(paths: &Paths) -> Result<BuildStats> {
 
     let fst_dir = paths.fst(gen);
     std::fs::create_dir_all(&fst_dir)?;
-    let kept = write_dictionaries(&fst_dir, &df)?;
+    tracing::info!("writing dictionaries from the index term dictionary");
+    let kept = dictionary::write(&index, &[f.body, f.title], &fst_dir, MIN_DF)?;
 
     let index_bytes = dir_size(&dir)?;
     catalog.record_generation(
@@ -111,52 +97,6 @@ pub fn build(paths: &Paths) -> Result<BuildStats> {
         terms: kept,
         index_bytes,
     })
-}
-
-fn write_dictionaries(dir: &Path, df: &HashMap<String, u32>) -> Result<usize> {
-    let mut rows: Vec<(&str, u32)> = df
-        .iter()
-        .filter(|(t, c)| **c >= MIN_DF && t.chars().count() >= 2)
-        .map(|(t, c)| (t.as_str(), *c))
-        .collect();
-    rows.sort_unstable_by(|a, b| a.0.cmp(b.0));
-
-    let terms_path = dir.join("terms.fst");
-    let file = std::io::BufWriter::new(std::fs::File::create(&terms_path)?);
-    let mut builder = fst::MapBuilder::new(file).context("terms fst")?;
-    for (term, count) in &rows {
-        builder.insert(term.as_bytes(), *count as u64)?;
-    }
-    builder.finish()?;
-
-    let mut phonetic: Vec<String> = rows
-        .iter()
-        .filter_map(|(term, _)| {
-            let key = if is_bengali(term) {
-                bengali_key(term)
-            } else if crate::text::script::token_script(term) == Script::Latin {
-                latin_key(term)
-            } else {
-                String::new()
-            };
-            if key.is_empty() {
-                None
-            } else {
-                Some(format!("{key}\u{0001}{term}"))
-            }
-        })
-        .collect();
-    phonetic.sort_unstable();
-    phonetic.dedup();
-
-    let file = std::io::BufWriter::new(std::fs::File::create(dir.join("phonetic.fst"))?);
-    let mut builder = fst::SetBuilder::new(file).context("phonetic fst")?;
-    for key in &phonetic {
-        builder.insert(key.as_bytes())?;
-    }
-    builder.finish()?;
-
-    Ok(rows.len())
 }
 
 fn dir_size(dir: &Path) -> Result<u64> {
