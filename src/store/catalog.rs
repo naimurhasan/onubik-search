@@ -311,7 +311,7 @@ impl Catalog {
                     d.pack_id, d.pack_offset, d.pack_len, d.snapshot_at, d.noarchive,
                     s.name, s.licence, s.attribution, s.allow_cache
              FROM document d JOIN source s ON s.source_id = d.source_id
-             WHERE d.dupe_of IS NULL ORDER BY d.doc_id",
+             WHERE d.dupe_of IS NULL ORDER BY d.rowid",
         )?;
         let mut rows = docs.query([])?;
         while let Some(row) = rows.next()? {
