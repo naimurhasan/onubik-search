@@ -176,3 +176,45 @@ no CPU **and** no I/O. Check both before tuning anything.
 All of the above is 192k documents and a 328 MB index — which fits in 13.9 GB of RAM with
 room to spare. The interesting case is a corpus larger than RAM, where cold is the normal
 state rather than the exception. That is what the English run is for.
+
+## Ingest on a spinning disk: five fixes, 2026-11-30
+
+Same machine, same disk, same corpus throughout. Every fix below was invisible on the
+Mac: a 525 MB dump fits in page cache and an SSD makes random access nearly free.
+
+| state | Bangla | English |
+|---|---|---|
+| original | 76 → 7 docs/s, decaying | 22 docs/s |
+| append-only link table, bulk pragmas | 330 docs/s, flat | — |
+| + buffer the compressed read side | — | 31 docs/s |
+| + prepare documents across 8 cores | — | 204 docs/s (empty catalog only) |
+| + in-memory dedup, deferred indexes | **652 docs/s** | **~200 docs/s sustained** |
+
+Full Bangla: 192,342 documents in **285 s**, down from 674 s, 1,853,230 links resolved
+(identical count, so the speedups changed no data).
+
+### The one measurement to keep
+
+500 English articles, identical binary, identical dump, identical disk:
+
+| target catalog | wall time |
+|---|---|
+| empty | **3.1 s** |
+| 1.9 GB | **253.9 s** |
+
+**82× slower** for the same work. The only variable is whether the database still fits
+in the SQLite page cache. Below the line a B-tree probe is a memory access; above it,
+a 10 ms seek. That single threshold explains every ingest problem of the day.
+
+Pair this with the query-side result — cold 17.3 ms vs warm 14.2 ms, a mere 1.2× — and
+the lesson is that the same cheap hardware looks fine or hopeless depending entirely on
+access pattern, not on the device. Reads on this disk were almost free. Writes fell off
+a cliff.
+
+### Diagnostics worth reusing
+
+- *Slow* and *blocked* look identical from outside. Blocked shows no CPU **and** no I/O.
+- A flat-but-slow rate is a slow device; a **decaying** rate is a cache falling out from
+  under a random-access pattern.
+- Low CPU *and* low disk utilisation together mean neither is the limit: it is latency,
+  which means seeks, which means the access pattern is wrong.
