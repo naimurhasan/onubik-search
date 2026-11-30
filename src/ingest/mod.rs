@@ -69,6 +69,8 @@ pub fn wikipedia_dump(paths: &Paths, dump: &Path, limit: Option<u64>) -> Result<
     paths.ensure()?;
     let catalog = Catalog::open(paths)?;
     catalog.tune_for_bulk()?;
+    tracing::info!("dropping secondary indexes for the load");
+    catalog.drop_indexes()?;
     let dump_name = dump
         .file_name()
         .map(|s| s.to_string_lossy().to_string())

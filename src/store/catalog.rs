@@ -1,9 +1,21 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::config::Paths;
 use crate::store::pack::Location;
 use crate::types::{Doc, DocId};
+
+const SECONDARY_INDEXES: &[(&str, &str)] = &[
+    ("document_pk", "CREATE UNIQUE INDEX IF NOT EXISTS document_pk ON document(doc_id);"),
+    ("link_dst_key", "CREATE INDEX IF NOT EXISTS link_dst_key ON link(dst_key);"),
+    ("link_dst_doc", "CREATE INDEX IF NOT EXISTS link_dst_doc ON link(dst_doc_id);"),
+    ("document_canonical", "CREATE INDEX IF NOT EXISTS document_canonical ON document(canonical_uri);"),
+    ("document_uri_key", "CREATE INDEX IF NOT EXISTS document_uri_key ON document(uri_key);"),
+    ("document_content", "CREATE INDEX IF NOT EXISTS document_content ON document(content_hash);"),
+    ("document_simhash", "CREATE INDEX IF NOT EXISTS document_simhash ON document(simhash);"),
+    ("chunk_doc_ord", "CREATE UNIQUE INDEX IF NOT EXISTS chunk_doc_ord ON chunk(doc_id, ord);"),
+    ("chunk_doc", "CREATE INDEX IF NOT EXISTS chunk_doc ON chunk(doc_id);"),
+];
 
 pub struct SourceMeta {
     pub kind: String,
@@ -66,17 +78,18 @@ impl Catalog {
     }
 
     pub fn build_indexes(&self) -> Result<()> {
-        self.conn.execute_batch(
-            "CREATE UNIQUE INDEX IF NOT EXISTS document_pk   ON document(doc_id);
-             CREATE INDEX IF NOT EXISTS link_dst_key        ON link(dst_key);
-             CREATE INDEX IF NOT EXISTS link_dst_doc        ON link(dst_doc_id);
-             CREATE INDEX IF NOT EXISTS document_canonical  ON document(canonical_uri);
-             CREATE INDEX IF NOT EXISTS document_uri_key    ON document(uri_key);
-             CREATE INDEX IF NOT EXISTS document_content    ON document(content_hash);
-             CREATE INDEX IF NOT EXISTS document_simhash    ON document(simhash);
-             CREATE UNIQUE INDEX IF NOT EXISTS chunk_doc_ord ON chunk(doc_id, ord);
-             CREATE INDEX IF NOT EXISTS chunk_doc           ON chunk(doc_id);",
-        )?;
+        for (name, create) in SECONDARY_INDEXES {
+            self.conn.execute_batch(create).with_context(|| format!("creating {name}"))?;
+        }
+        Ok(())
+    }
+
+    pub fn drop_indexes(&self) -> Result<()> {
+        for (name, _) in SECONDARY_INDEXES {
+            self.conn
+                .execute_batch(&format!("DROP INDEX IF EXISTS {name};"))
+                .with_context(|| format!("dropping {name}"))?;
+        }
         Ok(())
     }
 
