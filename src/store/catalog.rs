@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -313,11 +315,30 @@ impl Catalog {
              FROM document d JOIN source s ON s.source_id = d.source_id
              WHERE d.dupe_of IS NULL ORDER BY d.rowid",
         )?;
+        let mut chunks = self.conn.prepare(
+            "SELECT chunk_id, doc_id, ord, heading_path, anchor, start_byte, end_byte,
+                    lang, token_count
+             FROM chunk ORDER BY chunk_id",
+        )?;
+        let mut chunk_rows = chunks.query([])?;
+        let mut held: HashMap<DocId, Vec<ChunkRow>> = HashMap::new();
+        let mut carry: Option<(DocId, ChunkRow)> = None;
+        let mut drained = false;
+
         let mut rows = docs.query([])?;
         while let Some(row) = rows.next()? {
             let doc = doc_row(row)?;
-            let chunks = self.chunks_of(&doc.doc_id)?;
-            f(doc, chunks)?;
+            while !held.contains_key(&doc.doc_id) && !drained {
+                match next_chunk_group(&mut chunk_rows, &mut carry)? {
+                    Some((id, group)) => {
+                        held.entry(id).or_default().extend(group);
+                    }
+                    None => drained = true,
+                }
+            }
+            let mut group = held.remove(&doc.doc_id).unwrap_or_default();
+            group.sort_by_key(|c| c.ord);
+            f(doc, group)?;
         }
         Ok(())
     }
@@ -427,6 +448,37 @@ fn doc_row_at(r: &rusqlite::Row, base: usize) -> rusqlite::Result<DocRow> {
     })
 }
 
+fn next_chunk_group(
+    rows: &mut rusqlite::Rows,
+    carry: &mut Option<(DocId, ChunkRow)>,
+) -> Result<Option<(DocId, Vec<ChunkRow>)>> {
+    let (id, first) = match carry.take() {
+        Some(pair) => pair,
+        None => match rows.next()? {
+            Some(row) => (chunk_doc_id(row)?, chunk_row(row)?),
+            None => return Ok(None),
+        },
+    };
+    let mut group = vec![first];
+    while let Some(row) = rows.next()? {
+        let next_id = chunk_doc_id(row)?;
+        let chunk = chunk_row(row)?;
+        if next_id == id {
+            group.push(chunk);
+        } else {
+            *carry = Some((next_id, chunk));
+            break;
+        }
+    }
+    Ok(Some((id, group)))
+}
+
+fn chunk_doc_id(r: &rusqlite::Row) -> Result<DocId> {
+    let raw: Vec<u8> = r.get(1)?;
+    <Vec<u8> as TryInto<DocId>>::try_into(raw)
+        .map_err(|_| anyhow::anyhow!("chunk has a malformed doc_id"))
+}
+
 fn chunk_row(r: &rusqlite::Row) -> rusqlite::Result<ChunkRow> {
     Ok(ChunkRow {
         chunk_id: r.get(0)?,
@@ -445,4 +497,103 @@ pub fn now() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::pack::Location;
+    use crate::types::{Chunk, Doc};
+
+    fn doc(n: u8, chunks: u32) -> Doc {
+        Doc {
+            id: [n; 16],
+            uri: format!("u{n}"),
+            canonical_uri: format!("c{n}"),
+            uri_key: format!("k{n}"),
+            title: format!("t{n}"),
+            lang: "bn".into(),
+            body: String::new(),
+            content_hash: [n; 32],
+            simhash: n as u64,
+            links: vec![],
+            chunks: (0..chunks)
+                .map(|ord| Chunk {
+                    ord,
+                    heading_path: format!("h{n}-{ord}"),
+                    anchor: String::new(),
+                    start: 0,
+                    end: 1,
+                    lang: "bn".into(),
+                    token_count: 1,
+                })
+                .collect(),
+        }
+    }
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir()
+            .join(format!("onubik-catalog-{}-{name}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        dir
+    }
+
+    fn seeded(dir: &std::path::Path, docs: &[Doc]) -> Catalog {
+        let paths = Paths::new(dir);
+        paths.ensure().unwrap();
+        let catalog = Catalog::open(&paths).unwrap();
+        let source_id = catalog
+            .upsert_source(&SourceMeta {
+                kind: "wikipedia".into(),
+                name: "test".into(),
+                home_url: String::new(),
+                url_template: String::new(),
+                licence: String::new(),
+                attribution: String::new(),
+                snapshot_at: 0,
+            })
+            .unwrap();
+        for d in docs {
+            catalog
+                .insert_doc(source_id, d, Location { pack_id: 0, offset: 0, len: 1 }, 0, None)
+                .unwrap();
+        }
+        catalog.build_indexes().unwrap();
+        catalog
+    }
+
+    #[test]
+    fn streamed_chunks_match_a_per_document_lookup() {
+        let dir = scratch("streamed");
+        let docs: Vec<Doc> = (1..=6u8).map(|n| doc(n, n as u32 % 4)).collect();
+        let catalog = seeded(&dir, &docs);
+
+        let mut streamed = Vec::new();
+        catalog
+            .for_each_doc(|d, chunks| {
+                streamed.push((d.doc_id, chunks.iter().map(|c| c.ord).collect::<Vec<_>>()));
+                Ok(())
+            })
+            .unwrap();
+
+        for (id, ords) in &streamed {
+            let direct: Vec<u32> = catalog.chunks_of(id).unwrap().iter().map(|c| c.ord).collect();
+            assert_eq!(ords, &direct, "chunks differ for {}", crate::types::doc_id_hex(id));
+        }
+        assert_eq!(streamed.len(), docs.len());
+    }
+
+    #[test]
+    fn a_document_with_no_chunks_still_yields() {
+        let dir = scratch("empty-chunks");
+        let catalog = seeded(&dir, &[doc(1, 0), doc(2, 2)]);
+        let mut seen = Vec::new();
+        catalog
+            .for_each_doc(|d, chunks| {
+                seen.push((d.title, chunks.len()));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(seen, vec![("t1".to_string(), 0), ("t2".to_string(), 2)]);
+    }
 }
