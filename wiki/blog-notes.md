@@ -126,19 +126,21 @@ Defender exclusions NOT applied, so these are pessimistic.
 
 ### The headline
 
-A 7200 RPM disk costs **1.2× on a cold query** and nothing once warm. Cheap disk is
-viable for search — but only because the index is small, and it is small because
-body text lives in packfiles rather than in the index.
+> **RETRACTED — these numbers were never cold.** RAMMap's `-Ew` flag empties *working
+> sets*, not the standby list, so the file cache stayed fully populated and every
+> "cold" reading below was a warm one. Verified on 30 November: `-Ew` moved the
+> standby list from 7,173 MB to 7,300 MB (i.e. not at all), while **`-Et`** dropped it
+> from 6,866 MB to 10 MB. The real first-touch median is **230 ms**, not 17.3 ms —
+> see "Cache behaviour, measured properly" below. Keeping the retraction visible
+> because the mistake is more instructive than the number: a cache-emptying step that
+> silently does nothing makes a cold benchmark indistinguishable from a warm one, and
+> nothing in the output says so.
 
-| | cold (strict) | warm |
+| | "cold" (actually warm) | warm |
 |---|---|---|
 | p50 | 17.3 ms | 14.2 ms |
 | p95 | — | 17.5 ms |
 | max | 21.5 ms | — |
-
-"Strict cold" = server process killed and restarted, and RAMMap `-Ew` run to empty the
-standby list, before *each* query. The softer version (standby list emptied but the
-process left running) gave p50 20.7 ms, so the result is robust either way.
 
 ### Ingest: the algorithm mattered more than the hardware
 
@@ -206,10 +208,10 @@ Full Bangla: 192,342 documents in **285 s**, down from 674 s, 1,853,230 links re
 in the SQLite page cache. Below the line a B-tree probe is a memory access; above it,
 a 10 ms seek. That single threshold explains every ingest problem of the day.
 
-Pair this with the query-side result — cold 17.3 ms vs warm 14.2 ms, a mere 1.2× — and
-the lesson is that the same cheap hardware looks fine or hopeless depending entirely on
-access pattern, not on the device. Reads on this disk were almost free. Writes fell off
-a cliff.
+Pair this with the query-side result — first touch 230 ms vs 14 ms once cached, a 16×
+gap — and the lesson is that the same cheap hardware looks fine or hopeless depending
+entirely on whether the bytes are already in RAM. Reads were *not* almost free; I only
+believed that because my cache-emptying step did nothing.
 
 ### Diagnostics worth reusing
 
@@ -257,3 +259,49 @@ free, and the 525 MB Bangla dump never leaves page cache. The spinning disk did 
 merely slow the program down — it made a whole class of design error *legible*. Cheap,
 slow hardware is a better teacher than fast hardware, because it refuses to hide your
 access patterns.
+
+
+### Cache behaviour, measured properly — 30 November 2026
+
+Measured against the live bilingual index: 506,501 documents, 5,276,798 chunks,
+1,533,894 dictionary terms, 1,668 MB of Tantivy index beside a 4,613 MB catalog and
+1,608 MB of packfiles — 7.9 GB of stores against 13.9 GB of RAM.
+
+The instrument that made this worth doing was per-query **logical versus physical**
+read accounting: `GetProcessIoCounters` for what the process asked for, PDH
+`\PhysicalDisk(0 D:)` raw counters for what actually reached the platter. The gap
+between them is the cache hit rate, measured rather than inferred.
+
+| | first ask | re-ask |
+|---|---|---|
+| median latency | **230 ms** | **14 ms** |
+| p90 | 631 ms | — |
+| logical reads | ~190 | ~190 |
+| physical reads | many | **0** |
+
+**The work does not change. Only where the bytes live changes.** The logical read
+count is the same to within noise; the first ask pays ~10 ms of seek for each page
+the second ask finds in RAM.
+
+The device, measured on its own with diskspd:
+
+| pattern | throughput |
+|---|---|
+| random 4 KB, one outstanding | 0.65 MiB/s (165 IOPS) |
+| random 4 KB, 16 outstanding | 1.39 MiB/s (355 IOPS) |
+| sequential 1 MB | 182.83 MiB/s |
+
+**281× between random and sequential on the same platter.** Every performance problem
+in this project reduces to which side of that ratio the access pattern lands on.
+
+### Two experiment-design mistakes worth not repeating
+
+1. **A cache-emptying step that silently fails looks exactly like a fast disk.** Always
+   assert the effect — read the standby-list counter before and after and fail loudly
+   if it did not drop. The fixed harness records both values per query so the report
+   can prove the cache was cold.
+2. **Running the warm sweep first poisons every later experiment.** Sweeping 1,722
+   queries pulled the whole working set into a 7.4 GB standby cache, so the
+   "cold" runs that followed — using *the same queries* — measured a warm machine and
+   produced a 1.0× penalty. Cold experiments need a query set disjoint from every
+   earlier pass, and should run first.
