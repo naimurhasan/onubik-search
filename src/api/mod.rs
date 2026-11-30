@@ -56,10 +56,13 @@ pub fn router(paths: &Paths) -> Result<Router> {
 }
 
 async fn home(State(s): State<Arc<AppState>>) -> Response {
-    let (docs, chunks) = match s.engine.catalog() {
-        Ok(c) => (c.doc_count().unwrap_or(0), c.chunk_count().unwrap_or(0)),
-        Err(_) => (0, 0),
-    };
+    let chunks = s.engine.chunk_count() as i64;
+    let docs = s
+        .engine
+        .catalog()
+        .ok()
+        .and_then(|c| c.generation_counts(s.engine.generation).ok().flatten())
+        .unwrap_or(0);
     Html(views::home(s.engine.generation, docs, chunks).into_string()).into_response()
 }
 

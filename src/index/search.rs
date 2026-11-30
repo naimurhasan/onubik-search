@@ -45,6 +45,10 @@ pub struct Engine {
 }
 
 impl Engine {
+    pub fn chunk_count(&self) -> u64 {
+        self.reader.searcher().num_docs()
+    }
+
     pub fn open(paths: &Paths) -> Result<Self> {
         let (index, fields, generation) = open_current(paths)?;
         let reader = index.reader()?;

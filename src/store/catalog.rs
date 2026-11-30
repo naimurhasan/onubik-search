@@ -260,6 +260,17 @@ impl Catalog {
         Ok(n as usize)
     }
 
+    pub fn generation_counts(&self, gen: u32) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT doc_count FROM generation WHERE gen = ?1",
+                params![gen],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
     pub fn doc_count(&self) -> Result<i64> {
         Ok(self.conn.query_row(
             "SELECT COUNT(*) FROM document WHERE dupe_of IS NULL",
