@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Onubik Search — 10k Benchmark</title>
+<style>
+:root {
+  --bg: #f8f9fb;
+  --surface-1: #ffffff;
+  --surface-2: #f1f4f8;
+  --border: #dfe4ec;
+  --text: #161b22;
+  --muted: #59636e;
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --series-3: #1baf7a;
+  --series-4: #eda100;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117;
+    --surface-1: #161b22;
+    --surface-2: #1f2630;
+    --border: #2d3643;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --series-1: #3987e5;
+    --series-2: #d95926;
+    --series-3: #199e70;
+    --series-4: #c98500;
+  }
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.4;
+}
+.page {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 16px;
+}
+header {
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 12px;
+}
+h1 {
+  margin: 0 0 4px 0;
+  font-size: 1.45rem;
+  font-weight: 700;
+}
+.subtitle {
+  color: var(--muted);
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+}
+h2 {
+  margin: 26px 0 4px 0;
+  font-size: 1.08rem;
+  font-weight: 650;
+}
+.caption {
+  margin: 0 0 12px 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+.card {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px;
+  margin-bottom: 14px;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.tile {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+}
+.tile-label {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.tile-value {
+  font-size: 1.45rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  margin: 2px 0;
+}
+.tile-unit {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--muted);
+  margin-left: 3px;
+}
+.tile-note {
+  font-size: 0.74rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 10px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.legend .key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.legend i {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+}
+.chart {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.axis {
+  fill: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.row {
+  display: grid;
+  grid-template-columns: minmax(110px, 190px) 1fr auto;
+  align-items: center;
+  gap: 10px;
+  margin: 7px 0;
+}
+.row-label {
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+}
+.row-label .note {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+.track {
+  background: var(--surface-2);
+  border-radius: 4px;
+  height: 16px;
+  overflow: hidden;
+}
+.fill {
+  height: 100%;
+  border-radius: 4px;
+}
+.stack {
+  display: flex;
+  height: 100%;
+  width: 100%;
+}
+.seg {
+  height: 100%;
+}
+.row-value {
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+th, td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+}
+th {
+  color: var(--muted);
+  font-weight: 600;
+  background: var(--surface-2);
+}
+td.num, th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 540px) {
+  .row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .row-value {
+    justify-self: end;
+  }
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>Onubik Search — 10,000-Query Benchmark</h1>
+    <div class="subtitle">Host: light (Ryzen 5 3400G, 13.9 GB RAM, 7200 RPM HDD) · Corpus: 506,501 docs · Suite wall time: 0 s</div>
+  </header>
+  <div class="tiles"><div class="tile">
+<div class="tile-label">Cold p50 (Exp 1)</div>
+<div class="tile-value">1,672<span class="tile-unit">ms</span></div>
+<div class="tile-note">p90 2,790 ms</div>
+</div><div class="tile">
+<div class="tile-label">Repeat #6 p50</div>
+<div class="tile-value">14.6<span class="tile-unit">ms</span></div>
+<div class="tile-note">p90 33.6 ms</div>
+</div><div class="tile">
+<div class="tile-label">Cold Standby Max</div>
+<div class="tile-value">287<span class="tile-unit">MB</span></div>
+<div class="tile-note">verified &lt; 500 MB</div>
+</div><div class="tile">
+<div class="tile-label">Cold Sweep p50</div>
+<div class="tile-value">143<span class="tile-unit">ms</span></div>
+<div class="tile-note">n=4000</div>
+</div><div class="tile">
+<div class="tile-label">Warm Sweep p50</div>
+<div class="tile-value">13.8<span class="tile-unit">ms</span></div>
+<div class="tile-note">p99 54.8 ms</div>
+</div></div>
+  <section><h2>1. Cold-to-Warm Curve (Exp 1)</h2><p class="caption">500 queries repeated 6x; RAMMap -Et before each query (log scale).</p><div class="card"><div class="legend"><span class="key"><i style="background:var(--series-1)"></i>p50</span><span class="key"><i style="background:var(--series-2)"></i>p90</span></div><svg viewBox="0 0 680 240" class="chart" role="img" aria-label="line chart"><line x1="56" y1="12.0" x2="666" y2="12.0" class="grid"/><text x="48" y="16.0" class="axis" text-anchor="end">2,790</text><line x1="56" y1="58.0" x2="666" y2="58.0" class="grid"/><text x="48" y="62.0" class="axis" text-anchor="end">747</text><line x1="56" y1="104.0" x2="666" y2="104.0" class="grid"/><text x="48" y="108.0" class="axis" text-anchor="end">200</text><line x1="56" y1="150.0" x2="666" y2="150.0" class="grid"/><text x="48" y="154.0" class="axis" text-anchor="end">53.5</text><line x1="56" y1="196.0" x2="666" y2="196.0" class="grid"/><text x="48" y="200.0" class="axis" text-anchor="end">14.3</text><polyline points="56.0,29.9 178.0,195.0 300.0,195.8 422.0,195.6 544.0,196.0 666.0,195.2" fill="none" stroke="var(--series-1)" stroke-width="2"/><circle cx="56.0" cy="29.9" r="4.5" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"><title>p50 — run 1: 1,672 ms</title></circle><circle cx="178.0" cy="195.0" r="4.5" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"><title>p50 — run 2: 14.72 ms</title></circle><circle cx="300.0" cy="195.8" r="4.5" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"><title>p50 — run 3: 14.41 ms</title></circle><circle cx="422.0" cy="195.6" r="4.5" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"><title>p50 — run 4: 14.46 ms</title></circle><circle cx="544.0" cy="196.0" r="4.5" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"><title>p50 — run 5: 14.31 ms</title></circle><circle cx="666.0" cy="195.2" r="4.5" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"><title>p50 — run 6: 14.63 ms</title></circle><polyline points="56.0,12.0 178.0,165.3 300.0,167.6 422.0,166.4 544.0,167.4 666.0,166.2" fill="none" stroke="var(--series-2)" stroke-width="2"/><circle cx="56.0" cy="12.0" r="4.5" fill="var(--series-2)" stroke="var(--surface-1)" stroke-width="2"><title>p90 — run 1: 2,790 ms</title></circle><circle cx="178.0" cy="165.3" r="4.5" fill="var(--series-2)" stroke="var(--surface-1)" stroke-width="2"><title>p90 — run 2: 34.45 ms</title></circle><circle cx="300.0" cy="167.6" r="4.5" fill="var(--series-2)" stroke="var(--surface-1)" stroke-width="2"><title>p90 — run 3: 32.34 ms</title></circle><circle cx="422.0" cy="166.4" r="4.5" fill="var(--series-2)" stroke="var(--surface-1)" stroke-width="2"><title>p90 — run 4: 33.46 ms</title></circle><circle cx="544.0" cy="167.4" r="4.5" fill="var(--series-2)" stroke="var(--surface-1)" stroke-width="2"><title>p90 — run 5: 32.46 ms</title></circle><circle cx="666.0" cy="166.2" r="4.5" fill="var(--series-2)" stroke="var(--surface-1)" stroke-width="2"><title>p90 — run 6: 33.58 ms</title></circle><text x="56.0" y="214" class="axis" text-anchor="middle">1</text><text x="178.0" y="214" class="axis" text-anchor="middle">2</text><text x="300.0" y="214" class="axis" text-anchor="middle">3</text><text x="422.0" y="214" class="axis" text-anchor="middle">4</text><text x="544.0" y="214" class="axis" text-anchor="middle">5</text><text x="666.0" y="214" class="axis" text-anchor="middle">6</text></svg></div><div class="card"><div class="table-wrap"><table><thead><tr><th>Run</th><th>n</th><th>p50 (ms)</th><th>p90 (ms)</th><th>p99 (ms)</th><th>max (ms)</th><th>Logical/q</th><th>Physical/q</th></tr></thead><tbody><tr><td class="">Run 1</td><td class="num">500</td><td class="num">1,672</td><td class="num">2,790</td><td class="num">3,791</td><td class="num">5,218</td><td class="num">181</td><td class="num">210</td></tr><tr><td class="">Run 2</td><td class="num">500</td><td class="num">14.7</td><td class="num">34.4</td><td class="num">64.1</td><td class="num">335</td><td class="num">174</td><td class="num">0.2</td></tr><tr><td class="">Run 3</td><td class="num">500</td><td class="num">14.4</td><td class="num">32.3</td><td class="num">48.1</td><td class="num">161</td><td class="num">174</td><td class="num">0.1</td></tr><tr><td class="">Run 4</td><td class="num">500</td><td class="num">14.5</td><td class="num">33.5</td><td class="num">47.0</td><td class="num">175</td><td class="num">174</td><td class="num">0.1</td></tr><tr><td class="">Run 5</td><td class="num">500</td><td class="num">14.3</td><td class="num">32.5</td><td class="num">55.9</td><td class="num">152</td><td class="num">174</td><td class="num">0.1</td></tr><tr><td class="">Run 6</td><td class="num">500</td><td class="num">14.6</td><td class="num">33.6</td><td class="num">44.5</td><td class="num">96.6</td><td class="num">174</td><td class="num">0.0</td></tr></tbody></table></div></div></section><section><h2>2. Cold Sweep vs Warm Sweep (Exp 2 &amp; 3)</h2><p class="caption">4,000 disjoint queries after single -Et flush, then repeated warm.</p><div class="card"><div class="legend"><span class="key"><i style="background:var(--series-1)"></i>Cold sweep</span><span class="key"><i style="background:var(--series-2)"></i>Warm sweep</span></div><svg viewBox="0 0 680 240" class="chart" role="img" aria-label="grouped bars"><line x1="52" y1="12.0" x2="668" y2="12.0" class="grid"/><text x="44" y="16.0" class="axis" text-anchor="end">1,198</text><line x1="52" y1="57.5" x2="668" y2="57.5" class="grid"/><text x="44" y="61.5" class="axis" text-anchor="end">898</text><line x1="52" y1="103.0" x2="668" y2="103.0" class="grid"/><text x="44" y="107.0" class="axis" text-anchor="end">599</text><line x1="52" y1="148.5" x2="668" y2="148.5" class="grid"/><text x="44" y="152.5" class="axis" text-anchor="end">299</text><line x1="52" y1="194.0" x2="668" y2="194.0" class="grid"/><text x="44" y="198.0" class="axis" text-anchor="end">0</text><rect x="57.0" y="172.3" width="95.7" height="21.7" rx="3" fill="var(--series-1)"><title>p50 — Cold sweep: 143 ms</title></rect><rect x="154.7" y="191.9" width="95.7" height="2.1" rx="3" fill="var(--series-2)"><title>p50 — Warm sweep: 13.76 ms</title></rect><text x="154.7" y="212" class="axis" text-anchor="middle">p50</text><rect x="262.3" y="104.4" width="95.7" height="89.6" rx="3" fill="var(--series-1)"><title>p90 — Cold sweep: 589 ms</title></rect><rect x="360.0" y="189.1" width="95.7" height="4.9" rx="3" fill="var(--series-2)"><title>p90 — Warm sweep: 32.07 ms</title></rect><text x="360.0" y="212" class="axis" text-anchor="middle">p90</text><rect x="467.7" y="12.0" width="95.7" height="182.0" rx="3" fill="var(--series-1)"><title>p99 — Cold sweep: 1,198 ms</title></rect><rect x="565.3" y="185.7" width="95.7" height="8.3" rx="3" fill="var(--series-2)"><title>p99 — Warm sweep: 54.78 ms</title></rect><text x="565.3" y="212" class="axis" text-anchor="middle">p99</text></svg></div><div class="card"><div class="legend"><span class="key"><i style="background:var(--series-1)"></i>Cold sweep</span><span class="key"><i style="background:var(--series-2)"></i>Warm sweep</span></div><svg viewBox="0 0 680 220" class="chart" role="img" aria-label="grouped bars"><line x1="52" y1="12.0" x2="668" y2="12.0" class="grid"/><text x="44" y="16.0" class="axis" text-anchor="end">3,028</text><line x1="52" y1="52.5" x2="668" y2="52.5" class="grid"/><text x="44" y="56.5" class="axis" text-anchor="end">2,271</text><line x1="52" y1="93.0" x2="668" y2="93.0" class="grid"/><text x="44" y="97.0" class="axis" text-anchor="end">1,514</text><line x1="52" y1="133.5" x2="668" y2="133.5" class="grid"/><text x="44" y="137.5" class="axis" text-anchor="end">757</text><line x1="52" y1="174.0" x2="668" y2="174.0" class="grid"/><text x="44" y="178.0" class="axis" text-anchor="end">0</text><rect x="57.0" y="155.0" width="54.6" height="19.0" rx="3" fill="var(--series-1)"><title>0-10ms — Cold sweep: 355</title></rect><rect x="113.6" y="124.5" width="54.6" height="49.5" rx="3" fill="var(--series-2)"><title>0-10ms — Warm sweep: 925</title></rect><text x="113.6" y="192" class="axis" text-anchor="middle">0-10ms</text><rect x="180.2" y="132.2" width="54.6" height="41.8" rx="3" fill="var(--series-1)"><title>10-50ms — Cold sweep: 781</title></rect><rect x="236.8" y="12.0" width="54.6" height="162.0" rx="3" fill="var(--series-2)"><title>10-50ms — Warm sweep: 3,028</title></rect><text x="236.8" y="192" class="axis" text-anchor="middle">10-50ms</text><rect x="303.4" y="112.2" width="54.6" height="61.8" rx="3" fill="var(--series-1)"><title>50-200ms — Cold sweep: 1,156</title></rect><rect x="360.0" y="171.5" width="54.6" height="2.5" rx="3" fill="var(--series-2)"><title>50-200ms — Warm sweep: 47.00</title></rect><text x="360.0" y="192" class="axis" text-anchor="middle">50-200ms</text><rect x="426.6" y="86.1" width="54.6" height="87.9" rx="3" fill="var(--series-1)"><title>200-1000ms — Cold sweep: 1,643</title></rect><rect x="483.2" y="174.0" width="54.6" height="0.0" rx="3" fill="var(--series-2)"><title>200-1000ms — Warm sweep: 0.00</title></rect><text x="483.2" y="192" class="axis" text-anchor="middle">200-1000ms</text><rect x="549.8" y="170.5" width="54.6" height="3.5" rx="3" fill="var(--series-1)"><title>&gt;=1000ms — Cold sweep: 65.00</title></rect><rect x="606.4" y="174.0" width="54.6" height="0.0" rx="3" fill="var(--series-2)"><title>&gt;=1000ms — Warm sweep: 0.00</title></rect><text x="606.4" y="192" class="axis" text-anchor="middle">&gt;=1000ms</text></svg></div><div class="card"><div class="table-wrap"><table><thead><tr><th>Pass</th><th>n</th><th>p50 (ms)</th><th>p90 (ms)</th><th>p99 (ms)</th><th>max (ms)</th><th>Logical/q</th><th>Physical/q</th><th>Amp</th><th>RAM share</th><th>Standby (MB)</th></tr></thead><tbody><tr><td class="">Cold sweep</td><td class="num">4000</td><td class="num">143</td><td class="num">589</td><td class="num">1,198</td><td class="num">13,436</td><td class="num">153</td><td class="num">52.4</td><td class="num">0.34</td><td class="num">65.8%</td><td class="num">8.4 -&gt; 1221</td></tr><tr><td class="">Warm sweep</td><td class="num">4000</td><td class="num">13.8</td><td class="num">32.1</td><td class="num">54.8</td><td class="num">129</td><td class="num">152</td><td class="num">0.0</td><td class="num">0.00</td><td class="num">100.0%</td><td class="num">-</td></tr></tbody></table></div></div><div class="card"><div class="table-wrap"><table><thead><tr><th>Bucket</th><th>Cold sweep</th><th>Warm sweep</th></tr></thead><tbody><tr><td class="">0-10ms</td><td class="num">355</td><td class="num">925</td></tr><tr><td class="">10-50ms</td><td class="num">781</td><td class="num">3028</td></tr><tr><td class="">50-200ms</td><td class="num">1156</td><td class="num">47</td></tr><tr><td class="">200-1000ms</td><td class="num">1643</td><td class="num">0</td></tr><tr><td class="">&gt;=1000ms</td><td class="num">65</td><td class="num">0</td></tr></tbody></table></div></div></section><section><h2>3. Language &amp; Category Breakdown</h2><p class="caption">Median and p90 wall latency (ms) by language and query type.</p><div class="card"><div class="legend"><span class="key"><i style="background:var(--series-1)"></i>Cold p50</span><span class="key"><i style="background:var(--series-2)"></i>Warm p50</span></div><svg viewBox="0 0 680 240" class="chart" role="img" aria-label="grouped bars"><line x1="52" y1="12.0" x2="668" y2="12.0" class="grid"/><text x="44" y="16.0" class="axis" text-anchor="end">241</text><line x1="52" y1="57.5" x2="668" y2="57.5" class="grid"/><text x="44" y="61.5" class="axis" text-anchor="end">180</text><line x1="52" y1="103.0" x2="668" y2="103.0" class="grid"/><text x="44" y="107.0" class="axis" text-anchor="end">120</text><line x1="52" y1="148.5" x2="668" y2="148.5" class="grid"/><text x="44" y="152.5" class="axis" text-anchor="end">60</text><line x1="52" y1="194.0" x2="668" y2="194.0" class="grid"/><text x="44" y="198.0" class="axis" text-anchor="end">0</text><rect x="57.0" y="129.3" width="147.0" height="64.7" rx="3" fill="var(--series-1)"><title>bn — Cold p50: 85.60 ms</title></rect><rect x="206.0" y="184.5" width="147.0" height="9.5" rx="3" fill="var(--series-2)"><title>bn — Warm p50: 12.62 ms</title></rect><text x="206.0" y="212" class="axis" text-anchor="middle">bn</text><rect x="365.0" y="12.0" width="147.0" height="182.0" rx="3" fill="var(--series-1)"><title>en — Cold p50: 241 ms</title></rect><rect x="514.0" y="182.6" width="147.0" height="11.4" rx="3" fill="var(--series-2)"><title>en — Warm p50: 15.03 ms</title></rect><text x="514.0" y="212" class="axis" text-anchor="middle">en</text></svg></div><div class="card"><div class="legend"><span class="key"><i style="background:var(--series-1)"></i>Cold p50</span><span class="key"><i style="background:var(--series-2)"></i>Warm p50</span></div><svg viewBox="0 0 680 240" class="chart" role="img" aria-label="grouped bars"><line x1="52" y1="12.0" x2="668" y2="12.0" class="grid"/><text x="44" y="16.0" class="axis" text-anchor="end">574</text><line x1="52" y1="57.5" x2="668" y2="57.5" class="grid"/><text x="44" y="61.5" class="axis" text-anchor="end">431</text><line x1="52" y1="103.0" x2="668" y2="103.0" class="grid"/><text x="44" y="107.0" class="axis" text-anchor="end">287</text><line x1="52" y1="148.5" x2="668" y2="148.5" class="grid"/><text x="44" y="152.5" class="axis" text-anchor="end">144</text><line x1="52" y1="194.0" x2="668" y2="194.0" class="grid"/><text x="44" y="198.0" class="axis" text-anchor="end">0</text><rect x="57.0" y="12.0" width="37.0" height="182.0" rx="3" fill="var(--series-1)"><title>banglish — Cold p50: 574 ms</title></rect><rect x="96.0" y="186.8" width="37.0" height="7.2" rx="3" fill="var(--series-2)"><title>banglish — Warm p50: 22.63 ms</title></rect><text x="96.0" y="212" class="axis" text-anchor="middle">banglish</text><rect x="145.0" y="169.1" width="37.0" height="24.9" rx="3" fill="var(--series-1)"><title>nonsense — Cold p50: 78.67 ms</title></rect><rect x="184.0" y="191.0" width="37.0" height="3.0" rx="3" fill="var(--series-2)"><title>nonsense — Warm p50: 9.53 ms</title></rect><text x="184.0" y="212" class="axis" text-anchor="middle">nonsense</text><rect x="233.0" y="133.8" width="37.0" height="60.2" rx="3" fill="var(--series-1)"><title>pair — Cold p50: 190 ms</title></rect><rect x="272.0" y="189.2" width="37.0" height="4.8" rx="3" fill="var(--series-2)"><title>pair — Warm p50: 15.12 ms</title></rect><text x="272.0" y="212" class="axis" text-anchor="middle">pair</text><rect x="321.0" y="152.7" width="37.0" height="41.3" rx="3" fill="var(--series-1)"><title>phrase — Cold p50: 130 ms</title></rect><rect x="360.0" y="190.1" width="37.0" height="3.9" rx="3" fill="var(--series-2)"><title>phrase — Warm p50: 12.27 ms</title></rect><text x="360.0" y="212" class="axis" text-anchor="middle">phrase</text><rect x="409.0" y="88.1" width="37.0" height="105.9" rx="3" fill="var(--series-1)"><title>single — Cold p50: 334 ms</title></rect><rect x="448.0" y="189.6" width="37.0" height="4.4" rx="3" fill="var(--series-2)"><title>single — Warm p50: 13.95 ms</title></rect><text x="448.0" y="212" class="axis" text-anchor="middle">single</text><rect x="497.0" y="140.4" width="37.0" height="53.6" rx="3" fill="var(--series-1)"><title>title — Cold p50: 169 ms</title></rect><rect x="536.0" y="189.6" width="37.0" height="4.4" rx="3" fill="var(--series-2)"><title>title — Warm p50: 13.93 ms</title></rect><text x="536.0" y="212" class="axis" text-anchor="middle">title</text><rect x="585.0" y="180.4" width="37.0" height="13.6" rx="3" fill="var(--series-1)"><title>typo — Cold p50: 42.77 ms</title></rect><rect x="624.0" y="189.8" width="37.0" height="4.2" rx="3" fill="var(--series-2)"><title>typo — Warm p50: 13.38 ms</title></rect><text x="624.0" y="212" class="axis" text-anchor="middle">typo</text></svg></div><div class="card"><div class="table-wrap"><table><thead><tr><th>Slice</th><th>n</th><th>Cold p50</th><th>Cold p90</th><th>Warm p50</th><th>Warm p90</th><th>Cold Logical/q</th><th>Cold Physical/q</th></tr></thead><tbody><tr><td class="">lang:bn</td><td class="num">2086</td><td class="num">85.6</td><td class="num">495</td><td class="num">12.6</td><td class="num">29.2</td><td class="num">127</td><td class="num">33.8</td></tr><tr><td class="">lang:en</td><td class="num">1914</td><td class="num">241</td><td class="num">659</td><td class="num">15.0</td><td class="num">34.5</td><td class="num">182</td><td class="num">72.7</td></tr><tr><td class="">cat:banglish</td><td class="num">4</td><td class="num">574</td><td class="num">619</td><td class="num">22.6</td><td class="num">35.2</td><td class="num">218</td><td class="num">51.0</td></tr><tr><td class="">cat:nonsense</td><td class="num">4</td><td class="num">78.7</td><td class="num">304</td><td class="num">9.5</td><td class="num">10.9</td><td class="num">72.8</td><td class="num">12.2</td></tr><tr><td class="">cat:pair</td><td class="num">579</td><td class="num">190</td><td class="num">575</td><td class="num">15.1</td><td class="num">34.9</td><td class="num">178</td><td class="num">43.6</td></tr><tr><td class="">cat:phrase</td><td class="num">791</td><td class="num">130</td><td class="num">576</td><td class="num">12.3</td><td class="num">31.5</td><td class="num">145</td><td class="num">60.6</td></tr><tr><td class="">cat:single</td><td class="num">678</td><td class="num">334</td><td class="num">618</td><td class="num">13.9</td><td class="num">32.3</td><td class="num">209</td><td class="num">64.5</td></tr><tr><td class="">cat:title</td><td class="num">894</td><td class="num">169</td><td class="num">616</td><td class="num">13.9</td><td class="num">30.7</td><td class="num">167</td><td class="num">60.2</td></tr><tr><td class="">cat:typo</td><td class="num">1050</td><td class="num">42.8</td><td class="num">537</td><td class="num">13.4</td><td class="num">29.3</td><td class="num">97.6</td><td class="num">36.9</td></tr></tbody></table></div></div></section><section><h2>4. Pipeline Stage Medians</h2><p class="caption">Median stage_us converted to milliseconds across modes.</p><div class="card"><div class="legend"><span class="key"><i style="background:var(--series-1)"></i>correct</span><span class="key"><i style="background:var(--series-2)"></i>retrieve</span><span class="key"><i style="background:var(--series-3)"></i>rerank</span><span class="key"><i style="background:var(--series-4)"></i>snippet</span></div><div class="row"><div class="row-label">Exp 1 First-touch<span class="note">n=500</span></div><div class="track" style="width:100.00%"><div class="stack"><span class="seg" style="flex:0.5295;background:var(--series-1)" title="Exp 1 First-touch — correct: 0.53 ms"></span><span class="seg" style="flex:434.0780;background:var(--series-2)" title="Exp 1 First-touch — retrieve: 434 ms"></span><span class="seg" style="flex:1048.8150;background:var(--series-3)" title="Exp 1 First-touch — rerank: 1,049 ms"></span><span class="seg" style="flex:124.5710;background:var(--series-4)" title="Exp 1 First-touch — snippet: 125 ms"></span></div></div><div class="row-value">1,608 ms</div></div><div class="row"><div class="row-label">Exp 2 Cold sweep<span class="note">n=4000</span></div><div class="track" style="width:5.99%"><div class="stack"><span class="seg" style="flex:0.1850;background:var(--series-1)" title="Exp 2 Cold sweep — correct: 0.18 ms"></span><span class="seg" style="flex:4.4825;background:var(--series-2)" title="Exp 2 Cold sweep — retrieve: 4.48 ms"></span><span class="seg" style="flex:26.7320;background:var(--series-3)" title="Exp 2 Cold sweep — rerank: 26.73 ms"></span><span class="seg" style="flex:64.9275;background:var(--series-4)" title="Exp 2 Cold sweep — snippet: 64.93 ms"></span></div></div><div class="row-value">96.3 ms</div></div><div class="row"><div class="row-label">Exp 3 Warm sweep<span class="note">n=4000</span></div><div class="track" style="width:0.56%"><div class="stack"><span class="seg" style="flex:0.1605;background:var(--series-1)" title="Exp 3 Warm sweep — correct: 0.16 ms"></span><span class="seg" style="flex:0.9130;background:var(--series-2)" title="Exp 3 Warm sweep — retrieve: 0.91 ms"></span><span class="seg" style="flex:2.7875;background:var(--series-3)" title="Exp 3 Warm sweep — rerank: 2.79 ms"></span><span class="seg" style="flex:5.1745;background:var(--series-4)" title="Exp 3 Warm sweep — snippet: 5.17 ms"></span></div></div><div class="row-value">9.0 ms</div></div></div><div class="card"><div class="table-wrap"><table><thead><tr><th>Mode</th><th>n</th><th>correct (ms)</th><th>retrieve (ms)</th><th>rerank (ms)</th><th>snippet (ms)</th><th>Sum (ms)</th></tr></thead><tbody><tr><td class="">Exp 1 First-touch</td><td class="num">500</td><td class="num">0.53</td><td class="num">434</td><td class="num">1,049</td><td class="num">125</td><td class="num">1,608</td></tr><tr><td class="">Exp 2 Cold sweep</td><td class="num">4000</td><td class="num">0.18</td><td class="num">4.48</td><td class="num">26.73</td><td class="num">64.93</td><td class="num">96.33</td></tr><tr><td class="">Exp 3 Warm sweep</td><td class="num">4000</td><td class="num">0.16</td><td class="num">0.91</td><td class="num">2.79</td><td class="num">5.17</td><td class="num">9.04</td></tr></tbody></table></div></div></section>
+</div>
+</body>
+</html>

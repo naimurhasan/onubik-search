@@ -180,4 +180,9 @@ def table(headers, rows, align=None):
             for i, c in enumerate(r)
         )
         body.append(f"<tr>{cells}</tr>")
-    return f'<table><thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table>'
+    return f'<div class="table-wrap"><table><thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table></div>'
+
+
+def histogram_bars(labels, series, unit="", width=680, height=220):
+    """Grouped/single vertical bars for bucketed distributions. series: [(name, [counts])]"""
+    return grouped_bars(labels, series, unit, width=width, height=height)

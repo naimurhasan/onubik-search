@@ -59,3 +59,17 @@ Two things this harness exists to get right:
 On Windows, run `measure.py` without `-I` — it imports `winio` from its own directory.
 Physical read counts come from PDH `\PhysicalDisk` counters, which are system-wide, and
 can exceed the process's logical reads because the OS reads ahead.
+
+### 10,000-query suite (`suite10k.py` / `render10k.py`)
+
+Run from an elevated (Administrator) shell on Windows against the live server:
+
+```powershell
+python bench/cache/suite10k.py --out bench/cache-data-10k
+python bench/cache/render10k.py bench/cache-data-10k bench/report-10k.html
+```
+
+`suite10k.py` generates disjoint Bangla + English query sets, runs all six experiments
+(cold-to-warm, cold sweep, warm sweep, restart+cold, concurrency 1/2/4/8, and `diskspd`),
+and asserts `standby_after < 500 MB` on every cold measurement. `render10k.py` emits a
+self-contained, charts-and-tables-only HTML report.

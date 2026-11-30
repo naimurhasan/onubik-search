@@ -71,3 +71,26 @@ def ram_share(logical, physical):
     if logical <= 0:
         return 1.0
     return max(0.0, 1.0 - physical / logical)
+
+
+def stage_medians(rows, keys):
+    """Median (ms) for each stage_us key across rows."""
+    out = {}
+    for k in keys:
+        vals = [r.get("stage_us", {}).get(k, 0) / 1000.0 for r in rows if "error" not in r]
+        out[k] = percentile(vals, 0.50)
+    return out
+
+
+def sum_io(rows):
+    """Total logical and physical ops/bytes across rows."""
+    l_ops = sum(r.get("io", {}).get("logical_ops", 0) for r in rows)
+    l_bytes = sum(r.get("io", {}).get("logical_bytes", 0) for r in rows)
+    p_ops = sum(r.get("disk", {}).get("physical_ops", 0) for r in rows)
+    p_bytes = sum(r.get("disk", {}).get("physical_bytes", 0) for r in rows)
+    return {
+        "logical_ops": l_ops,
+        "logical_bytes": l_bytes,
+        "physical_ops": p_ops,
+        "physical_bytes": p_bytes,
+    }
