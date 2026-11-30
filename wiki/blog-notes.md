@@ -218,3 +218,42 @@ a cliff.
   under a random-access pattern.
 - Low CPU *and* low disk utilisation together mean neither is the limit: it is latency,
   which means seeks, which means the access pattern is wrong.
+
+### Peeling the onion, 2026-11-30 — fixes six and seven
+
+Every fix exposed the next, because each one removed enough random I/O to make the
+remaining source measurable. Fix five left the ingest at 148 docs/s decaying to 43.
+Two more layers were hiding under it.
+
+**Six: `PRAGMA foreign_keys = OFF` during bulk load.** Both child tables declared
+`REFERENCES document(doc_id)`, and `document`'s primary key is a 32-byte BLOB. With
+enforcement on, SQLite probes the parent key for every child row — about 6 chunks and
+20 links per document, so roughly 26 random reads into a 4 GB index, per document.
+
+**Seven: defer the primary-key index itself.** After fix six the disk counters read
+72 four-kilobyte reads per second at 13.3 ms each: 96% of a 7200 RPM disk's available
+time, with the process at 4-24% CPU and one thread parked in `PageIn`. Three and a bit
+random reads per document, with dedup in memory and every secondary index deferred,
+left one suspect:
+
+```sql
+doc_id BLOB PRIMARY KEY
+```
+
+In SQLite a non-INTEGER `PRIMARY KEY` is not the table's storage order — it is an
+automatic unique index kept on the side. Each row appended sequentially, then shoved a
+random 32-byte key into a B-tree larger than the page cache. Making `doc_id` a plain
+column and creating `document_pk` with the other deferred indexes took Bangla from
+652 to 879 docs/s.
+
+The lesson for the write-up: `PRIMARY KEY` on a non-integer column is an index, and an
+index you maintain during a bulk load is a random write per row. The declaration reads
+like a constraint; it costs like a data structure.
+
+### What the laptop could never have told me
+
+Not one of the seven fixes was visible on the Mac. An SSD makes random access nearly
+free, and the 525 MB Bangla dump never leaves page cache. The spinning disk did not
+merely slow the program down — it made a whole class of design error *legible*. Cheap,
+slow hardware is a better teacher than fast hardware, because it refuses to hide your
+access patterns.
