@@ -160,7 +160,7 @@ def render(report):
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Onubik Benchmark</title>
+<title>{esc(report.get("label") or "Onubik Benchmark")}</title>
 <style>
 :root{{
   color-scheme:light;
@@ -250,8 +250,8 @@ summary{{cursor:pointer;font-size:13px;color:var(--series);padding:4px 0}}
 }}
 </style></head>
 <body><div class="wrap">
-<h1>Onubik Search — 100-query benchmark</h1>
-<p class="sub">{esc(report["generated_at"])} · Bangla Wikipedia · MacBook Air M2, 8 GB RAM ·
+<h1>{esc(report.get("label") or "Onubik Search — 100-query benchmark")}</h1>
+<p class="sub">{esc(report["generated_at"])} · {esc(report.get("host") or "MacBook Air M2, 8 GB RAM")} ·
 every query issued {report["repeats"]}× over HTTP, median reported</p>
 
 <div class="tiles">{tiles}</div>

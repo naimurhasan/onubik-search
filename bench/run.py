@@ -7,8 +7,10 @@ import time
 import urllib.parse
 import urllib.request
 
-REPEATS = 6
+REPEATS = int(os.environ.get("ONUBIK_REPEATS", "6"))
 BASE = os.environ.get("ONUBIK_BASE", "http://127.0.0.1:8080")
+LABEL = os.environ.get("ONUBIK_LABEL", "")
+HOST = os.environ.get("ONUBIK_HOST", "")
 
 
 def fetch(query):
@@ -156,6 +158,8 @@ def main():
     judged = [r for r in rows if r["grade"] != "unjudged"]
     report = {
         "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "label": LABEL,
+        "host": HOST,
         "n_queries": len(rows),
         "repeats": REPEATS,
         "latency": {
