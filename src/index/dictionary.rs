@@ -7,7 +7,6 @@ use tantivy::schema::Field;
 use tantivy::termdict::{TermMerger, TermStreamer};
 use tantivy::Index;
 
-use crate::index::dictionary;
 use crate::text::phonetic::{bengali_key, latin_key};
 use crate::text::script::{is_bengali, token_script, Script};
 
@@ -176,7 +175,7 @@ mod tests {
         let out = root.join("fst");
         std::fs::create_dir_all(&out).unwrap();
 
-        let kept = dictionary::write(&index, &[f.body], &out, 2).unwrap();
+        let kept = write(&index, &[f.body], &out, 2).unwrap();
         let map = fst::Map::new(std::fs::read(out.join("terms.fst")).unwrap()).unwrap();
         assert_eq!(map.get("dhaka"), Some(2));
         assert_eq!(map.get("citi").or(map.get("city")), None);
@@ -194,7 +193,7 @@ mod tests {
         let f = crate::index::schema::fields_of(&index.schema()).unwrap();
         let out = root.join("fst");
         std::fs::create_dir_all(&out).unwrap();
-        dictionary::write(&index, &[f.body], &out, 2).unwrap();
+        write(&index, &[f.body], &out, 2).unwrap();
 
         let set = fst::Set::new(std::fs::read(out.join("phonetic.fst")).unwrap()).unwrap();
         let mut stream = set.stream();

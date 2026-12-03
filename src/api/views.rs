@@ -44,7 +44,7 @@ footer{margin-top:36px;font-size:12px;color:var(--muted)}
 fn shell(title: &str, body: Markup) -> Markup {
     html! {
         (DOCTYPE)
-        html lang="bn" {
+        html lang="en" {
             head {
                 meta charset="utf-8";
                 meta name="viewport" content="width=device-width, initial-scale=1";
@@ -60,9 +60,9 @@ fn shell(title: &str, body: Markup) -> Markup {
 fn search_form(value: &str) -> Markup {
     html! {
         form action="/search" method="get" role="search" {
-            input type="search" name="q" value=(value) placeholder="বাংলা বা English, or type banglish…"
+            input type="search" name="q" value=(value) placeholder="Search in Bangla or English, or type banglish…"
                   autocomplete="off" autofocus aria-label="Search";
-            button type="submit" { "খুঁজুন" }
+            button type="submit" { "Search" }
         }
     }
 }
@@ -70,8 +70,8 @@ fn search_form(value: &str) -> Markup {
 fn header() -> Markup {
     html! {
         header {
-            h1 { a href="/" { "অনুবীক্ষণ" } }
-            span.tag { "Onubik Search" }
+            h1 { a href="/" { "Onubik" } }
+            span.tag { "Bangla + English search" }
         }
     }
 }
@@ -113,7 +113,7 @@ pub fn results(r: &Results) -> Markup {
                 div.hit {
                     h2 { a href=(hit.canonical_uri) rel="noopener noreferrer" { (hit.title) } }
                     div.crumb {
-                        (hit.canonical_uri)
+                        (display_uri(&hit.canonical_uri))
                         @if !hit.heading_path.is_empty() { " › " (hit.heading_path) }
                     }
                     div.snip { (PreEscaped(&hit.snippet)) }
@@ -169,7 +169,7 @@ pub fn cached(doc: &DocRow, q: &str, body: Markup, hits: usize, chunk: Option<u3
             div.banner {
                 "Onubik cached snapshot · taken " (date(doc.snapshot_at)) br;
                 "Source: "
-                a href=(&doc.canonical_uri) rel="noopener noreferrer" { (doc.canonical_uri) }
+                a href=(&doc.canonical_uri) rel="noopener noreferrer" { (display_uri(&doc.canonical_uri)) }
                 br;
                 "Dataset: " (doc.source_name) " · " (doc.licence) " · " (doc.attribution)
                 br;
@@ -279,6 +279,37 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
+pub fn display_uri(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' if i + 2 < bytes.len() => {
+                match u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                    Ok(b) => {
+                        out.push(b);
+                        i += 3;
+                    }
+                    Err(_) => {
+                        out.push(bytes[i]);
+                        i += 1;
+                    }
+                }
+            }
+            b'_' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| s.to_string())
+}
+
 pub fn urlencode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -291,4 +322,30 @@ pub fn urlencode(s: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod uri_tests {
+    use super::display_uri;
+
+    #[test]
+    fn percent_escapes_become_readable_text() {
+        assert_eq!(
+            display_uri("https://bn.wikipedia.org/wiki/%E0%A6%A2%E0%A6%BE%E0%A6%95%E0%A6%BE"),
+            "https://bn.wikipedia.org/wiki/ঢাকা"
+        );
+    }
+
+    #[test]
+    fn underscores_become_spaces_and_plain_urls_survive() {
+        assert_eq!(
+            display_uri("https://en.wikipedia.org/wiki/Albert_Einstein"),
+            "https://en.wikipedia.org/wiki/Albert Einstein"
+        );
+    }
+
+    #[test]
+    fn a_malformed_escape_is_left_alone() {
+        assert_eq!(display_uri("https://x.test/a%zz%"), "https://x.test/a%zz%");
+    }
 }

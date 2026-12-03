@@ -36,7 +36,7 @@ Queries with no single right answer are timed but not scored, and counted as
 
 `bench/cache/` measures where a query's bytes come from, not just how long it takes.
 `cache-data/` holds the raw JSON from the 30 November run. There is no renderer here
-any more — see `bench/cache/PROMPT-10k.md` for the report that replaces it.
+any more — see `bench/report-10k.html` for the report that replaces it.
 
 ```
 python bench/cache/gen_queries.py <catalog.sqlite> queries.json <per-lang> [seed] [skip]

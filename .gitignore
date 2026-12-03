@@ -3,3 +3,4 @@
 *.noindex
 __pycache__/
 *.pyc
+bench/engines/tantivy-bench/
