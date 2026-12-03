@@ -1,0 +1,61 @@
+services:
+  tantivy:
+    build: ./tantivy-bench
+    image: onubik/tantivy-bench:latest
+    command: ["serve", "0.0.0.0:7800"]
+    environment:
+      TB_INDEX: /data/index
+    ports: ["7800:7800"]
+    volumes:
+      - tantivy_data:/data
+      - ${CORPUS_DIR}:/corpus:ro
+    mem_limit: 4g
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.1.0
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms2g -Xmx2g
+      bootstrap.memory_lock: "false"
+    ports: ["9200:9200"]
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    mem_limit: 4g
+
+  solr:
+    image: solr:9.8
+    command: ["solr-foreground"]
+    environment:
+      SOLR_JAVA_MEM: -Xms2g -Xmx2g
+      SOLR_HEAP: 2g
+    ports: ["8983:8983"]
+    volumes:
+      - solr_data:/var/solr
+    mem_limit: 4g
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.13
+    environment:
+      MEILI_MASTER_KEY: onubik-bench-key
+      MEILI_ENV: production
+      MEILI_NO_ANALYTICS: "true"
+    ports: ["7700:7700"]
+    volumes:
+      - meili_data:/meili_data
+    mem_limit: 4g
+
+  typesense:
+    image: typesense/typesense:28.0
+    command: ["--data-dir=/data", "--api-key=onubik-bench-key", "--enable-cors"]
+    ports: ["8108:8108"]
+    volumes:
+      - typesense_data:/data
+    mem_limit: 4g
+
+volumes:
+  tantivy_data:
+  es_data:
+  solr_data:
+  meili_data:
+  typesense_data:

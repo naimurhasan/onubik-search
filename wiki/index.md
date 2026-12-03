@@ -23,6 +23,7 @@ Read in this order.
 | 12 | [Data sources](12-data-sources.md) | Which open datasets to download, and why source URLs decide it |
 | 13 | [Windows deployment](13-deployment-windows.md) | Shipping to the Ryzen 5 / SSD + HDD box, portability rules, setup sheet |
 | 14 | [Stack](14-stack.md) | Every tool and crate chosen, with versions, and what was rejected |
+| 15 | [English corpus manifest](15-english-corpus-manifest.md) | Verified download pages, sizes and document counts per category |
 | — | [Decisions log](decisions.md) | Every choice, the alternatives, and the measurement behind it |
 | — | [Blog notes](blog-notes.md) | Raw material for the write-up (later, not now) |
 

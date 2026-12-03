@@ -37,5 +37,13 @@ pub enum Command {
         #[arg(long, default_value = "127.0.0.1:8080")]
         bind: String,
     },
+    Export {
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long)]
+        limit: Option<u64>,
+        #[arg(long)]
+        lang: Option<String>,
+    },
     Doctor,
 }

@@ -2,6 +2,7 @@ mod api;
 mod chunker;
 mod cli;
 mod config;
+mod export;
 mod highlight;
 mod index;
 mod ingest;
@@ -93,6 +94,15 @@ fn main() -> Result<()> {
             }
         }
         Command::Serve { bind } => serve(&paths, &bind)?,
+        Command::Export { out, limit, lang } => {
+            let stats = export::jsonl(&paths, &out, limit, lang.as_deref())?;
+            println!(
+                "exported {} documents · {:.2} GB · {}",
+                stats.written,
+                stats.bytes as f64 / 1_073_741_824.0,
+                out.display()
+            );
+        }
         Command::Doctor => doctor(&paths)?,
     }
     Ok(())

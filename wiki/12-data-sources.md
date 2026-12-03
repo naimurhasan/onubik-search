@@ -34,7 +34,7 @@ record schema all drift, and the earlier research report's figures (including a 
 corpus of 16.5M documents / 52 GB) were not verifiable at planning time. Treat the table as a
 list to check, not as facts.
 
-### Bangla
+### Bangla (dropped 2026-12-02 — English only; kept for history)
 
 | Dataset | Why | URL per record? | Verify |
 |---------|-----|-----------------|--------|
@@ -162,3 +162,8 @@ Notes:
   with no resume is a bad evening.
 - HuggingFace datasets download through `hf`/`huggingface-cli` or plain HTTPS from the repo's
   file listing. On Windows, use a modern Python in a venv rather than fighting a system Python.
+
+## English-only corpus manifest
+
+Moved to [15 — English Corpus Manifest](15-english-corpus-manifest.md): the per-dataset download
+pages, verified sizes and document counts for the English-only VPS corpus.
